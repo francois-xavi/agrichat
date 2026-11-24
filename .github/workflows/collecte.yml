@@ -1,0 +1,26 @@
+name: Collecte des prix SIM
+
+on:
+  schedule:
+    # 05:17 UTC = 06:17 au Bénin. Heure du SIM à confirmer ; éviter les heures pile.
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: collecte
+  cancel-in-progress: false
+
+jobs:
+  collecte:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m collector.collect
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

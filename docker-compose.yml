@@ -1,0 +1,43 @@
+# Déploiement autonome sur un serveur (iSHEERO ou VPS) : PostgreSQL + API.
+# La collecte se lance par le crontab du serveur : docker compose run --rm collecte
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: prix_agricoles
+      POSTGRES_USER: prix
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD dans .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Exécuté une seule fois, à la création du volume.
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prix -d prix_agricoles"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://prix:${POSTGRES_PASSWORD}@postgres:5432/prix_agricoles
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  collecte:
+    build: .
+    command: ["python", "-m", "collector.collect"]
+    environment:
+      DATABASE_URL: postgresql://prix:${POSTGRES_PASSWORD}@postgres:5432/prix_agricoles
+    depends_on:
+      postgres:
+        condition: service_healthy
+    profiles: ["outils"]
+
+volumes:
+  pgdata:
