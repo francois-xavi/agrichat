@@ -2,35 +2,49 @@ import logging
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 
-from app import db, gabarits, whatsapp
+from app import db, gabarits, gowa, whatsapp
+from app.config import WHATSAPP_FOURNISSEUR
 
 log = logging.getLogger(__name__)
 
 BENIN = timezone(timedelta(hours=1))
+canal = gowa if WHATSAPP_FOURNISSEUR == "gowa" else whatsapp
 
-# Meta peut renvoyer le même message plusieurs fois : on ignore les identifiants déjà traités.
-_deja_traites: OrderedDict[str, None] = OrderedDict()
 _MAX_MEMOIRE = 1000
+# Les webhooks peuvent livrer le même message plusieurs fois : on ignore les identifiants déjà traités.
+_deja_traites: OrderedDict[str, None] = OrderedDict()
+# Dernier menu envoyé à chaque numéro, pour comprendre une réponse « 2 ».
+# En mémoire : un redémarrage ramène simplement l'utilisateur au menu produits.
+_menus: OrderedDict[str, list[str]] = OrderedDict()
+
+
+def _retenir(memoire: OrderedDict, cle: str, valeur) -> None:
+    memoire[cle] = valeur
+    memoire.move_to_end(cle)
+    if len(memoire) > _MAX_MEMOIRE:
+        memoire.popitem(last=False)
 
 
 def _nouveau(message_id: str) -> bool:
     if message_id in _deja_traites:
         return False
-    _deja_traites[message_id] = None
-    if len(_deja_traites) > _MAX_MEMOIRE:
-        _deja_traites.popitem(last=False)
+    _retenir(_deja_traites, message_id, None)
     return True
+
+
+def _envoyer_menu(numero: str, texte: str, bouton: str, lignes: list[dict]) -> None:
+    canal.envoyer_menu(numero, texte, bouton, bouton, lignes)
+    _retenir(_menus, numero, [l["id"] for l in lignes])
 
 
 def envoyer_menu_produits(numero: str) -> None:
     liste = db.produits()
     if not liste:
-        whatsapp.envoyer_texte(numero, gabarits.AUCUN_PRODUIT)
+        canal.envoyer_texte(numero, gabarits.AUCUN_PRODUIT)
         return
-    whatsapp.envoyer_liste(
+    _envoyer_menu(
         numero,
         gabarits.ACCUEIL,
-        "Produits",
         "Produits",
         [{"id": f"p:{p['produit_id']}", "titre": p["produit"]} for p in liste],
     )
@@ -42,10 +56,9 @@ def envoyer_menu_marches(numero: str, produit_id: int) -> None:
     if not marches or produit is None:
         envoyer_menu_produits(numero)
         return
-    whatsapp.envoyer_liste(
+    _envoyer_menu(
         numero,
         gabarits.CHOIX_MARCHE.format(produit=produit),
-        "Marchés",
         "Marchés",
         [
             {
@@ -64,22 +77,32 @@ def envoyer_prix(numero: str, produit_id: int, marche_id: int) -> None:
         envoyer_menu_produits(numero)
         return
     texte = gabarits.reponse_prix(lignes[0], datetime.now(BENIN).date())
-    whatsapp.envoyer_texte(numero, f"{texte}\n\n{gabarits.NOUVELLE_RECHERCHE}")
+    _menus.pop(numero, None)
+    canal.envoyer_texte(numero, f"{texte}\n\n{gabarits.NOUVELLE_RECHERCHE}")
+
+
+def _choix(message: dict) -> str:
+    if message.get("choix"):
+        return message["choix"]
+    reponse = (message.get("texte") or "").strip().rstrip(".)")
+    options = _menus.get(message["numero"], [])
+    if reponse.isdigit() and 1 <= int(reponse) <= len(options):
+        return options[int(reponse) - 1]
+    return ""
 
 
 def traiter(message: dict) -> None:
-    if not _nouveau(message.get("id", "")):
+    if not _nouveau(message["id"]):
         return
-    numero = message["from"]
-    choix = message.get("interactive", {}).get("list_reply", {}).get("id", "")
+    numero = message["numero"]
     try:
-        match choix.split(":"):
+        match _choix(message).split(":"):
             case ["p", produit_id]:
                 envoyer_menu_marches(numero, int(produit_id))
             case ["m", produit_id, marche_id]:
                 envoyer_prix(numero, int(produit_id), int(marche_id))
             case _:
-                # Texte, note vocale ou autre : on propose le menu (secours prévu par le DAT).
+                # Texte libre, note vocale ou numéro hors menu : on propose le menu (secours prévu par le DAT).
                 envoyer_menu_produits(numero)
     except Exception:
-        log.exception("échec du traitement du message %s", message.get("id"))
+        log.exception("échec du traitement du message %s", message["id"])

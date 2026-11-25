@@ -39,7 +39,7 @@ def envoyer_texte(destinataire: str, texte: str) -> None:
     _envoyer({"to": destinataire, "type": "text", "text": {"body": texte}})
 
 
-def envoyer_liste(destinataire: str, texte: str, bouton: str, titre_section: str, lignes: list[dict]) -> None:
+def envoyer_menu(destinataire: str, texte: str, bouton: str, titre_section: str, lignes: list[dict]) -> None:
     rows = [
         {
             "id": l["id"],
@@ -66,9 +66,15 @@ def envoyer_liste(destinataire: str, texte: str, bouton: str, titre_section: str
 
 def messages_entrants(payload: dict) -> list[dict]:
     return [
-        message
+        {
+            "id": m.get("id", ""),
+            "numero": m["from"],
+            "choix": m.get("interactive", {}).get("list_reply", {}).get("id", ""),
+            "texte": m.get("text", {}).get("body", ""),
+            "audio": m.get("audio", {}).get("id"),
+        }
         for entry in payload.get("entry", [])
         for change in entry.get("changes", [])
         if change.get("field") == "messages"
-        for message in change.get("value", {}).get("messages", [])
+        for m in change.get("value", {}).get("messages", [])
     ]

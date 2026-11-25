@@ -10,6 +10,7 @@ CHOIX_MARCHE = "{produit} : choisissez un marché."
 AUCUN_PRODUIT = "Désolé, aucun prix n'est disponible pour le moment. Réessayez plus tard."
 AUCUN_PRIX = "Pas de prix fiable disponible pour {produit} au {marche}."
 NOUVELLE_RECHERCHE = "Envoyez un message pour faire une nouvelle recherche."
+REPONDRE_NUMERO = "Répondez avec le numéro de votre choix."
 
 
 def montant(valeur: Decimal) -> str:

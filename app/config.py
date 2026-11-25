@@ -6,6 +6,13 @@ load_dotenv()
 
 DATABASE_URL = os.environ["DATABASE_URL"]
 
+# "meta" (API Cloud officielle) ou "gowa" (WhatsApp Web via go-whatsapp-web-multidevice).
+WHATSAPP_FOURNISSEUR = os.getenv("WHATSAPP_FOURNISSEUR", "meta")
+
+GOWA_URL = os.getenv("GOWA_URL", "http://gowa:3000").rstrip("/")
+GOWA_BASIC_AUTH = os.getenv("GOWA_BASIC_AUTH", "")
+GOWA_WEBHOOK_SECRET = os.getenv("GOWA_WEBHOOK_SECRET", "")
+
 WHATSAPP_TOKEN = os.getenv("WHATSAPP_TOKEN", "")
 WHATSAPP_PHONE_NUMBER_ID = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "")
 WHATSAPP_VERIFY_TOKEN = os.getenv("WHATSAPP_VERIFY_TOKEN", "")

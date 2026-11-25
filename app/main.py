@@ -6,7 +6,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 
-from app import bot, db, whatsapp
+from app import bot, db, gowa, whatsapp
 from app.config import CORS_ORIGINS, WHATSAPP_VERIFY_TOKEN
 
 logging.basicConfig(level=logging.INFO)
@@ -63,5 +63,15 @@ async def recevoir_webhook(request: Request, taches: BackgroundTasks):
         raise HTTPException(status_code=401)
     # Répondre 200 tout de suite : sinon Meta renvoie le message.
     for message in whatsapp.messages_entrants(json.loads(corps)):
+        taches.add_task(bot.traiter, message)
+    return {"ok": True}
+
+
+@app.post("/webhook/gowa")
+async def recevoir_webhook_gowa(request: Request, taches: BackgroundTasks):
+    corps = await request.body()
+    if not gowa.signature_valide(corps, request.headers.get("X-Hub-Signature-256")):
+        raise HTTPException(status_code=401)
+    for message in gowa.messages_entrants(json.loads(corps)):
         taches.add_task(bot.traiter, message)
     return {"ok": True}
