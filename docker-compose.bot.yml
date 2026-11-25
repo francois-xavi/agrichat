@@ -1,0 +1,39 @@
+# Bot WhatsApp via GOWA (non officiel) : API + passerelle WhatsApp Web, base = DATABASE_URL du .env.
+# Tourne sur n'importe quelle machine allumée en continu (PC de démo, VPS, serveur iSHEERO).
+#   docker compose -f docker-compose.bot.yml up -d --build
+#   puis http://localhost:3000 (identifiants GOWA_BASIC_AUTH) pour scanner le QR code.
+services:
+  gowa:
+    image: aldinokemal2104/go-whatsapp-web-multidevice:latest
+    command: ["rest"]
+    restart: unless-stopped
+    environment:
+      APP_BASIC_AUTH: ${GOWA_BASIC_AUTH:?définir GOWA_BASIC_AUTH dans .env}
+      APP_OS: AgriChat
+      WHATSAPP_WEBHOOK: http://api:8000/webhook/gowa
+      WHATSAPP_WEBHOOK_SECRET: ${GOWA_WEBHOOK_SECRET:?définir GOWA_WEBHOOK_SECRET dans .env}
+      WHATSAPP_WEBHOOK_EVENTS: message
+      WHATSAPP_WEBHOOK_IGNORE_JIDS: "@g.us"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      # La session WhatsApp (QR scanné) vit ici : ne pas supprimer ce volume.
+      - gowa-sessions:/app/storages
+      - gowa-medias:/app/statics
+
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      WHATSAPP_FOURNISSEUR: gowa
+      GOWA_URL: http://gowa:3000
+    volumes:
+      # Notes vocales téléchargées par GOWA (chemin "statics/media/..." dans le webhook).
+      - gowa-medias:/gowa/statics:ro
+    depends_on:
+      - gowa
+
+volumes:
+  gowa-sessions:
+  gowa-medias:

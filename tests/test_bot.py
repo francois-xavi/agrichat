@@ -1,0 +1,100 @@
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from app import bot
+
+
+class CanalFactice:
+    def __init__(self):
+        self.envois = []
+
+    def envoyer_texte(self, numero, texte):
+        self.envois.append(("texte", texte))
+
+    def envoyer_menu(self, numero, texte, bouton, titre_section, lignes):
+        self.envois.append(("menu", [l["id"] for l in lignes]))
+
+
+@pytest.fixture
+def canal(monkeypatch):
+    c = CanalFactice()
+    monkeypatch.setattr(bot, "canal", c)
+    bot._deja_traites.clear()
+    bot._menus.clear()
+    monkeypatch.setattr(
+        bot.db,
+        "produits",
+        lambda: [
+            {"produit_id": 1, "produit": "Maïs"},
+            {"produit_id": 2, "produit": "Soja"},
+        ],
+    )
+    monkeypatch.setattr(
+        bot.db,
+        "marches_menu",
+        lambda pid: [
+            {"marche_id": 7, "marche": "Marché de DANTOKPA", "ville": "COTONOU"}
+        ],
+    )
+    monkeypatch.setattr(
+        bot.db,
+        "prix",
+        lambda pid, mid: [
+            {
+                "produit": "Maïs",
+                "marche": "Marché de DANTOKPA",
+                "ville": "COTONOU",
+                "prix_reference": Decimal("461.98"),
+                "prix_min": Decimal("461.98"),
+                "prix_max": Decimal("461.98"),
+                "nb_observations": 1,
+                "unite": "FCFA/kg",
+                "source": "SIM",
+                "collecte_le": date(2026, 11, 25),
+            }
+        ],
+    )
+    return c
+
+
+def message(id_, texte="", choix=""):
+    return {"id": id_, "numero": "229", "texte": texte, "choix": choix, "audio": None}
+
+
+def test_conversation_numerotee(canal):
+    bot.traiter(message("1", "Bonjour"))
+    bot.traiter(message("2", "1"))
+    bot.traiter(message("3", "1."))
+    assert canal.envois[0] == ("menu", ["p:1", "p:2"])
+    assert canal.envois[1] == ("menu", ["m:1:7"])
+    assert canal.envois[2][0] == "texte"
+    assert "461,98 FCFA/kg" in canal.envois[2][1]
+
+
+def test_choix_de_liste_meta(canal):
+    bot.traiter(message("1", choix="m:1:7"))
+    assert "461,98" in canal.envois[0][1]
+
+
+def test_numero_hors_menu_et_doublon(canal):
+    bot.traiter(message("1", "Bonjour"))
+    bot.traiter(message("2", "9"))
+    bot.traiter(message("2", "9"))
+    assert canal.envois == [("menu", ["p:1", "p:2"]), ("menu", ["p:1", "p:2"])]
+
+
+def test_apres_un_prix_le_menu_est_oublie(canal):
+    bot.traiter(message("1", choix="m:1:7"))
+    bot.traiter(message("2", "1"))
+    assert canal.envois[-1] == ("menu", ["p:1", "p:2"])
+
+
+def test_erreur_de_base_ne_fait_pas_planter(canal, monkeypatch):
+    def panne():
+        raise RuntimeError("base indisponible")
+
+    monkeypatch.setattr(bot.db, "produits", panne)
+    bot.traiter(message("1", "Bonjour"))
+    assert canal.envois == []
