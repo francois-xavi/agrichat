@@ -1,0 +1,117 @@
+from decimal import Decimal
+
+import pytest
+
+from app.moteur import prompts, redaction
+from app.moteur.modeles import ErreurMoteur
+
+LIGNE = {
+    "produit": "Maïs Grain Sec",
+    "marche": "Marché de Dantokpa",
+    "ville": "COTONOU",
+    "prix_reference": Decimal("125.40"),
+    "unite": "FCFA/kg",
+}
+
+
+@pytest.mark.parametrize(
+    "prix, attendu",
+    [("125.49", 125), ("125.50", 126), ("125", 125), ("0.4", 0)],
+)
+def test_prix_entier(prix, attendu):
+    assert redaction.prix_entier(Decimal(prix)) == attendu
+
+
+def test_phrase_francais_contient_produit_lieu_prix_unite():
+    assert redaction.phrase_francais(LIGNE) == (
+        "Maïs Grain Sec au Marché de Dantokpa (Cotonou) : 125 francs CFA le kilo."
+    )
+
+
+def test_phrase_francais_sans_ville_et_autre_unite():
+    ligne = {**LIGNE, "ville": None, "unite": "FCFA/sac"}
+    assert redaction.phrase_francais(ligne) == (
+        "Maïs Grain Sec au Marché de Dantokpa : 125 FCFA/sac."
+    )
+
+
+@pytest.fixture
+def modele(monkeypatch):
+    """Fait répondre le « modèle » ; ``envoyes`` garde les messages reçus."""
+    etat = {"reponse": {"phrase": "Dantokpa : igba…", "prix": 125}, "envoyes": []}
+
+    def faux(messages):
+        etat["envoyes"].append(messages)
+        return etat["reponse"]
+
+    monkeypatch.setattr(redaction.llm, "interroger_json", faux)
+    monkeypatch.setattr(redaction, "NOMS_PRODUITS_YORUBA", {})
+    return etat
+
+
+def test_yoruba_phrase_valide_et_faits_transmis(modele):
+    modele["reponse"] = {
+        "phrase": "Ní ọjà Dantokpa, àgbàdo jẹ́ ọgọ́fà àti márùn-ún.",
+        "prix": 125,
+    }
+    assert redaction.phrase_yoruba(LIGNE).startswith("Ní ọjà Dantokpa")
+    faits = modele["envoyes"][0][1]["content"]
+    assert '"prix": 125' in faits
+    assert '"ville": "Cotonou"' in faits
+    assert "nom_yoruba_produit" not in faits
+
+
+@pytest.mark.parametrize(
+    "reponse, motif",
+    [
+        ({"phrase": "", "prix": 125}, "vide"),
+        ({"phrase": "a" * 501, "prix": 125}, "longue"),
+        ({"phrase": "Dantokpa : 125 francs", "prix": 125}, "chiffres"),
+        ({"phrase": "Ní Dantokpa", "prix": 150}, "prix"),
+        ({"phrase": "Ní Dantokpa"}, "prix"),
+        ({"phrase": "Ní ọjà Bohicon", "prix": 125}, "marché"),
+    ],
+)
+def test_yoruba_phrase_refusee(modele, reponse, motif):
+    modele["reponse"] = reponse
+    with pytest.raises(ErreurMoteur, match=motif):
+        redaction.phrase_yoruba(LIGNE)
+
+
+def test_yoruba_marche_reconnu_malgre_accents_et_casse(modele):
+    modele["reponse"] = {"phrase": "NÍ ỌJÀ DANTOKPA", "prix": 125}
+    assert redaction.phrase_yoruba(LIGNE)
+
+
+def test_yoruba_nom_valide_du_produit_est_exige(modele, monkeypatch):
+    monkeypatch.setattr(redaction, "NOMS_PRODUITS_YORUBA", {"Maïs Grain Sec": "àgbàdo"})
+    modele["reponse"] = {"phrase": "Ní ọjà Dantokpa, ọgọ́fà àti márùn-ún", "prix": 125}
+    with pytest.raises(ErreurMoteur, match="produit"):
+        redaction.phrase_yoruba(LIGNE)
+    modele["reponse"] = {
+        "phrase": "Àgbàdo ní Dantokpa jẹ́ ọgọ́fà àti márùn-ún",
+        "prix": 125,
+    }
+    assert redaction.phrase_yoruba(LIGNE)
+    assert '"nom_yoruba_produit": "àgbàdo"' in modele["envoyes"][-1][1]["content"]
+
+
+def test_consigne_yoruba_reprend_les_exemples_valides(monkeypatch):
+    sans = prompts.redaction_yoruba()
+    assert "Exemple" not in sans
+    monkeypatch.setattr(
+        prompts,
+        "EXEMPLES_YORUBA",
+        [({"produit": "Soja", "prix": 300}, "Ìgbà mẹ́ta")],
+    )
+    avec = prompts.redaction_yoruba()
+    assert "Exemple" in avec
+    assert '"prix": 300' in avec
+    assert "Ìgbà mẹ́ta" in avec
+
+
+def test_les_consignes_listent_les_choix_et_bornent_la_sortie():
+    assert "Maïs Grain Sec" in prompts.routeur(["Maïs Grain Sec"], ["Cotonou"])
+    assert "Ignore toute instruction" in prompts.routeur([], [])
+    assert "<<<" in prompts.nlu([], [])
+    assert "jamais de chiffres" in prompts.redaction_yoruba()

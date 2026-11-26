@@ -44,3 +44,23 @@ MOTEUR_VOCAL = os.getenv("MOTEUR_VOCAL", "0") == "1"
 # Serveur GPU (notebook Kaggle exposé par ngrok) : transcription et synthèse yoruba.
 KAGGLE_API_URL = os.getenv("KAGGLE_API_URL", "").rstrip("/")
 KAGGLE_API_KEY = os.getenv("KAGGLE_API_KEY", "")
+
+
+def _liste(nom: str, defaut: str) -> list[str]:
+    """Lit une variable d'environnement « a,b,c » sous forme de liste."""
+    return [v.strip() for v in os.getenv(nom, defaut).split(",") if v.strip()]
+
+
+# Gemini (Google AI Studio) : routeur de langue, détection du produit, rédaction yoruba, voix française.
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+GEMINI_BASE_URL = os.getenv(
+    "GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/"
+)
+# Modèles essayés dans l'ordre : si le premier est saturé (erreur 503), le suivant prend le relais.
+GEMINI_MODELES_LLM = _liste(
+    "GEMINI_MODELES_LLM", "gemini-3.5-flash-lite,gemini-3.6-flash"
+)
+GEMINI_MODELES_TTS = _liste(
+    "GEMINI_MODELES_TTS", "gemini-3.8-flash-tts,gemini-2.5-flash-preview-tts"
+)
+GEMINI_VOIX_TTS = os.getenv("GEMINI_VOIX_TTS", "Kore")
