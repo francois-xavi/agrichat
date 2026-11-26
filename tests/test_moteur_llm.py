@@ -1,7 +1,6 @@
 import base64
 from types import SimpleNamespace
 
-import httpx
 import openai
 import pytest
 
@@ -45,7 +44,8 @@ def gemini(monkeypatch):
 
 
 def erreur_connexion():
-    return openai.APIConnectionError(request=httpx.Request("POST", "http://x"))
+    # Erreur de la bibliothèque, sans requête réelle : le client HTTP interne a changé de nom selon les versions.
+    return openai.OpenAIError("modèle saturé")
 
 
 def test_premier_modele_suffit(gemini):
