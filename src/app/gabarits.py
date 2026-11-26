@@ -6,7 +6,8 @@ from decimal import Decimal
 from app.config import JOURS_AVANT_ALERTE
 
 ACCUEIL = "Bonjour ! Choisissez un produit pour voir son prix sur les marchés."
-CHOIX_MARCHE = "{produit} : choisissez un marché."
+CHOIX_MARCHE = "{produit} : choisissez une ville."
+AUCUN_MARCHE = "Pas de prix récent pour {produit} dans nos villes de référence."
 AUCUN_PRODUIT = (
     "Désolé, aucun prix n'est disponible pour le moment. Réessayez plus tard."
 )

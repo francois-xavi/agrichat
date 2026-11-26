@@ -23,14 +23,16 @@ CORS_ORIGINS = [
     o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()
 ]
 
-# Marchés proposés en premier dans le menu WhatsApp (noms normalisés, sans accents).
-# Liste à confirmer en réunion ; les autres marchés avec un prix complètent jusqu'à 10.
-MARCHES_PREFERES = [
-    "MARCHE DE DANTOKPA",
-    "MARCHE DE BOHICON",
-    "MARCHE DE PAOUIGNAN",
-    "MARCHE DE GLAZOUE",
-    "MARCHE DE N'DALI",
+# Seuls marchés proposés dans le menu WhatsApp, un par ville, dans cet ordre
+# (noms normalisés, sans accents). Un marché sans prix pour le produit demandé est omis.
+# Porto-Novo : le marché de Ouando n'a aucun prix SIM, Avrankou (Ouémé) le remplace.
+MARCHES_RETENUS = [
+    "MARCHE DE DANTOKPA",  # Cotonou
+    "MARCHE DE AVRANKOU",  # Avrankou, à côté de Porto-Novo
+    "MARCHE DE BOHICON",  # Bohicon
+    "MARCHE DE GLAZOUE",  # Glazoué
+    "MARCHE DE ARZEKE",  # Parakou
+    "MARCHE DE N'DALI",  # N'Dali
 ]
 
 # Au-delà, la réponse prévient que le prix est ancien.

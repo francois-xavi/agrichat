@@ -55,18 +55,23 @@ def envoyer_menu_marches(numero: str, produit_id: int) -> None:
     produit = next(
         (p["produit"] for p in db.produits() if p["produit_id"] == produit_id), None
     )
-    if not marches or produit is None:
+    if produit is None:
         envoyer_menu_produits(numero)
         return
+    if not marches:
+        canal.envoyer_texte(numero, gabarits.AUCUN_MARCHE.format(produit=produit))
+        envoyer_menu_produits(numero)
+        return
+    # Un marché par ville : l'utilisateur choisit sa ville, le marché est précisé à côté.
     _envoyer_menu(
         numero,
         gabarits.CHOIX_MARCHE.format(produit=produit),
-        "Marchés",
+        "Villes",
         [
             {
                 "id": f"m:{produit_id}:{m['marche_id']}",
-                "titre": m["marche"].removeprefix("Marché de ").strip(),
-                "description": (m["ville"] or "").title(),
+                "titre": (m["ville"] or m["marche"]).title(),
+                "description": m["marche"],
             }
             for m in marches
         ],

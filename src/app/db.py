@@ -1,7 +1,7 @@
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from app.config import DATABASE_URL, MARCHES_PREFERES
+from app.config import DATABASE_URL, MARCHES_RETENUS
 
 pool = ConnectionPool(
     DATABASE_URL,
@@ -32,11 +32,10 @@ def marches(produit_id: int | None = None) -> list[dict]:
         ).fetchall()
 
 
-def marches_menu(produit_id: int, limite: int = 10) -> list[dict]:
-    liste = marches(produit_id)
-    rang = {nom: i for i, nom in enumerate(MARCHES_PREFERES)}
-    liste.sort(key=lambda m: (rang.get(m["nom_normalise"], len(rang)), m["marche"]))
-    return liste[:limite]
+def marches_menu(produit_id: int) -> list[dict]:
+    rang = {nom: i for i, nom in enumerate(MARCHES_RETENUS)}
+    liste = [m for m in marches(produit_id) if m["nom_normalise"] in rang]
+    return sorted(liste, key=lambda m: rang[m["nom_normalise"]])
 
 
 def prix(produit_id: int | None = None, marche_id: int | None = None) -> list[dict]:

@@ -91,6 +91,26 @@ def test_apres_un_prix_le_menu_est_oublie(canal):
     assert canal.envois[-1] == ("menu", ["p:1", "p:2"])
 
 
+def test_produit_sans_ville_retenue(canal, monkeypatch):
+    monkeypatch.setattr(bot.db, "marches_menu", lambda pid: [])
+    bot.traiter(message("1", choix="p:2"))
+    assert canal.envois[0] == (
+        "texte",
+        bot.gabarits.AUCUN_MARCHE.format(produit="Soja"),
+    )
+    assert canal.envois[1] == ("menu", ["p:1", "p:2"])
+
+
+def test_menu_limite_aux_marches_retenus_dans_l_ordre(monkeypatch):
+    marches = [
+        {"marche_id": 1, "nom_normalise": "MARCHE DE N'DALI"},
+        {"marche_id": 2, "nom_normalise": "MARCHE DE SAVALOU"},
+        {"marche_id": 3, "nom_normalise": "MARCHE DE DANTOKPA"},
+    ]
+    monkeypatch.setattr(bot.db, "marches", lambda pid: marches)
+    assert [m["marche_id"] for m in bot.db.marches_menu(1)] == [3, 1]
+
+
 def test_erreur_de_base_ne_fait_pas_planter(canal, monkeypatch):
     def panne():
         raise RuntimeError("base indisponible")
