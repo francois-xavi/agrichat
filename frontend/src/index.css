@@ -1,1 +1,59 @@
 @import "tailwindcss";
+
+/* Identité visuelle LumenTech (cahier des charges, section 4) + ambiance des maquettes Figma */
+@theme {
+  --font-sans: "Nunito Sans", ui-sans-serif, system-ui, sans-serif;
+
+  /* Vert Lumen : en-têtes et boutons principaux */
+  --color-lumen: #1f5a3d;
+  --color-lumen-dark: #154530;
+  --color-lumen-deep: #123b29;
+
+  /* Ocre soleil : accents et bouton « Écouter » (jamais en texte sur fond clair) */
+  --color-ocre: #e8a33d;
+  --color-ocre-soft: #fbb54c;
+  --color-ocre-pale: #fcebcc;
+  /* Ocre foncé, lisible en texte sur fond clair (contraste AA) */
+  --color-ocre-ink: #8a5a12;
+
+  /* Fonds */
+  --color-mint: #effbf2;
+  --color-leaf: #ddebdd;
+  --color-leaf-soft: #e8f5ea;
+  --color-cream: #fbf7ee;
+
+  /* Texte */
+  --color-ink: #1c2b22;
+  --color-ink-soft: #4a5a50;
+
+  /* Fraîcheur */
+  --color-fresh: #2e8b57;
+  --color-caution: #d98324;
+  --color-old: #7a817c;
+}
+
+html {
+  font-size: 16px;
+}
+
+body {
+  margin: 0;
+  background: var(--color-mint);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Focus clavier bien visible (WCAG 2.1 AA) */
+:focus-visible {
+  outline: 3px solid var(--color-ocre);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
