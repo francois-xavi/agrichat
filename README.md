@@ -24,36 +24,42 @@ SIM Agricole ──(collecte quotidienne)──> PostgreSQL (Supabase) ──> A
                                                                                 ou GOWA (WhatsApp Web)
 ```
 
-- `src/collector/` : collecte des prix. L'API du SIM n'est pas documentée : recherche par nom exact de produit, pagination, filtre `market=` inutilisable, identifiant produit tiré de l'URL de l'image.
-- `src/app/` : API FastAPI, bot (`bot.py`), gabarits de réponse (`gabarits.py`), canaux WhatsApp `whatsapp.py` (Meta) et `gowa.py`.
-- `db/schema.sql` : schéma PostgreSQL portable ; `db/supabase.sql` : réglages propres à Supabase (RLS) ; `db/migrer.py` : copie d'une base vers une autre (ex. Supabase vers un serveur iSHEERO).
+- `frontend/` : squelette d'interface React, TypeScript et Vite (à développer).
+- `backend/src/collector/` : collecte des prix. L'API du SIM n'est pas documentée : recherche par nom exact de produit, pagination, filtre `market=` inutilisable, identifiant produit tiré de l'URL de l'image.
+- `backend/src/app/` : API FastAPI, bot (`bot.py`), gabarits de réponse (`gabarits.py`), canaux WhatsApp `whatsapp.py` (Meta) et `gowa.py`.
+- `backend/db/schema.sql` : schéma PostgreSQL portable ; `backend/db/supabase.sql` : réglages propres à Supabase (RLS) ; `backend/db/migrer.py` : copie d'une base vers une autre (ex. Supabase vers un serveur iSHEERO).
+- `backend/tests/` : tests unitaires du backend.
 
 ## Lancer le projet
 
 Prérequis : Python 3.12+ (CI en 3.14), une base PostgreSQL (Supabase ou locale).
 
 ```bash
-cd 01-agriculture
+cd 01-agriculture/backend
 python -m venv .venv && .venv/Scripts/activate      # Linux/macOS : source .venv/bin/activate
 pip install -r requirements.txt
+cd ..
 cp .env.example .env                                 # puis renseigner DATABASE_URL
-psql "$DATABASE_URL" -f db/schema.sql                # une seule fois ; sur Supabase, aussi db/supabase.sql
+psql "$DATABASE_URL" -f backend/db/schema.sql         # une seule fois ; sur Supabase, aussi backend/db/supabase.sql
 ```
 
-Depuis `01-agriculture/`, avec `src` dans le chemin Python :
+Depuis `01-agriculture/backend/`, avec `src` dans le chemin Python :
 
 ```bash
 PYTHONPATH=src python -m collector.collect --dry-run   # affiche les prix sans écrire
 PYTHONPATH=src python -m collector.collect             # collecte et enregistre
 PYTHONPATH=src uvicorn app.main:app --reload           # API sur http://localhost:8000/docs
-pytest                                                 # tests unitaires, sans base ni réseau (pip install pytest)
+PYTHONPATH=src pytest                                  # tests unitaires, sans base ni réseau (pip install pytest)
 ```
 
 Sous PowerShell, remplacer `PYTHONPATH=src` par `$env:PYTHONPATH="src";` en début de ligne.
 
+Pour lancer le front séparément, depuis la racine du dépôt : `cd 01-agriculture/frontend`, `npm ci`, puis `npm run dev`.
+
 ### Bot WhatsApp avec GOWA (Docker)
 
 ```bash
+cd 01-agriculture
 docker compose -f docker-compose.bot.yml up -d --build
 ```
 
@@ -62,6 +68,7 @@ Puis ouvrir http://localhost:3000 (identifiants `GOWA_BASIC_AUTH` du `.env`), aj
 ### Serveur autonome (PostgreSQL + API)
 
 ```bash
+cd 01-agriculture
 docker compose up -d                                  # POSTGRES_PASSWORD dans .env
 docker compose run --rm collecte                      # à placer dans le crontab du serveur
 ```
@@ -74,10 +81,11 @@ docker compose run --rm collecte                      # à placer dans le cronta
 ## Structure
 
 ```
-src/         code de la solution (contrôlé par Quality Guard)
-tests/       tests pytest (contrôlés)
-db/          schéma SQL et script de migration
-docs/        présentation, captures (non contrôlés)
+frontend/    squelette d'interface React / Vite
+backend/src/ code API, bot WhatsApp et collecte (contrôlé par Quality Guard)
+backend/tests/ tests pytest (contrôlés)
+backend/db/  schéma SQL et script de migration
+backend/     Dockerfile et dépendances Python
 ```
 
 ## Démo

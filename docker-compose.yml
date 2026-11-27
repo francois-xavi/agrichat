@@ -11,14 +11,14 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       # Exécuté une seule fois, à la création du volume.
-      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./backend/db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U prix -d prix_agricoles"]
       interval: 5s
       retries: 10
 
   api:
-    build: .
+    build: ./backend
     restart: unless-stopped
     env_file: .env
     environment:
@@ -30,7 +30,7 @@ services:
         condition: service_healthy
 
   collecte:
-    build: .
+    build: ./backend
     command: ["python", "-m", "collector.collect"]
     environment:
       DATABASE_URL: postgresql://prix:${POSTGRES_PASSWORD}@postgres:5432/prix_agricoles
