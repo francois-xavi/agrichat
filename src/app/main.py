@@ -1,12 +1,13 @@
 import json
 import logging
 from contextlib import asynccontextmanager
+from urllib.parse import parse_qsl
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 
-from app import bot, db, gowa, whatsapp
+from app import bot, db, gowa, medias, twilio_wa, whatsapp
 from app.config import CORS_ORIGINS, WHATSAPP_VERIFY_TOKEN
 
 logging.basicConfig(level=logging.INFO)
@@ -83,3 +84,27 @@ async def recevoir_webhook_gowa(request: Request, taches: BackgroundTasks):
     for message in gowa.messages_entrants(json.loads(corps)):
         taches.add_task(bot.traiter, message)
     return {"ok": True}
+
+
+@app.post(twilio_wa.CHEMIN_WEBHOOK)
+async def recevoir_webhook_twilio(request: Request, taches: BackgroundTasks):
+    # Twilio envoie un formulaire ; la réponse part ensuite par l'API REST
+    # (le moteur vocal peut dépasser le délai d'attente du webhook).
+    parametres = dict(
+        parse_qsl((await request.body()).decode(), keep_blank_values=True)
+    )
+    if not twilio_wa.signature_valide(
+        parametres, request.headers.get("X-Twilio-Signature")
+    ):
+        raise HTTPException(status_code=401)
+    for message in twilio_wa.messages_entrants(parametres):
+        taches.add_task(bot.traiter, message)
+    return Response("<Response/>", media_type="text/xml")
+
+
+@app.get("/medias/{nom}")
+def servir_media(nom: str):
+    contenu = medias.lire(nom.removesuffix(".ogg"))
+    if contenu is None:
+        raise HTTPException(status_code=404)
+    return Response(contenu, media_type="audio/ogg")

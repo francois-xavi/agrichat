@@ -2,13 +2,15 @@ import logging
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 
-from app import db, gabarits, gowa, whatsapp
-from app.config import WHATSAPP_FOURNISSEUR
+from app import db, gabarits, gowa, twilio_wa, whatsapp
+from app.config import MOTEUR_VOCAL, WHATSAPP_FOURNISSEUR
+from app.moteur import pipeline
+from app.moteur.modeles import DemandeIncomplete, ErreurMoteur
 
 log = logging.getLogger(__name__)
 
 BENIN = timezone(timedelta(hours=1))
-canal = gowa if WHATSAPP_FOURNISSEUR == "gowa" else whatsapp
+canal = {"gowa": gowa, "twilio": twilio_wa}.get(WHATSAPP_FOURNISSEUR, whatsapp)
 
 _MAX_MEMOIRE = 1000
 # Les webhooks peuvent livrer le même message plusieurs fois : on ignore les identifiants déjà traités.
@@ -98,11 +100,38 @@ def _choix(message: dict) -> str:
     return ""
 
 
+def repondre_note_vocale(numero: str, reference: str) -> None:
+    """Note vocale : moteur IA (langue, produit, ville), sinon retour au menu."""
+    try:
+        reponse = pipeline.repondre(canal.telecharger_audio(reference))
+    except DemandeIncomplete as e:
+        if e.produit_id is not None:
+            envoyer_menu_marches(numero, e.produit_id)
+        else:
+            envoyer_menu_produits(numero)
+        return
+    except ErreurMoteur as e:
+        log.warning("note vocale non traitée : %s", e)
+        envoyer_menu_produits(numero)
+        return
+    _menus.pop(numero, None)
+    # Le texte (avec les chiffres) part toujours ; l'audio en plus quand il existe.
+    canal.envoyer_texte(numero, reponse.texte)
+    if reponse.audio_ogg:
+        try:
+            canal.envoyer_audio(numero, reponse.audio_ogg)
+        except Exception:
+            log.exception("réponse audio non envoyée")
+
+
 def traiter(message: dict) -> None:
     if not _nouveau(message["id"]):
         return
     numero = message["numero"]
     try:
+        if message.get("audio") and MOTEUR_VOCAL and hasattr(canal, "envoyer_audio"):
+            repondre_note_vocale(numero, message["audio"])
+            return
         match _choix(message).split(":"):
             case ["p", produit_id]:
                 envoyer_menu_marches(numero, int(produit_id))

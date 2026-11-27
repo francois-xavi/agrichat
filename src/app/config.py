@@ -38,6 +38,15 @@ MARCHES_RETENUS = [
 # Au-delà, la réponse prévient que le prix est ancien.
 JOURS_AVANT_ALERTE = 7
 
+# --- Twilio (WhatsApp officiel ; sandbox gratuite pour les tests) ---
+TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "")
+TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "")
+# Numéro expéditeur, au format whatsapp:+… (celui de la sandbox, affiché dans la console Twilio).
+TWILIO_WHATSAPP_FROM = os.getenv("TWILIO_WHATSAPP_FROM", "")
+# Adresse publique de l'API (ex. https://agrichat-api.onrender.com) : sert à vérifier
+# la signature de Twilio et à lui donner l'URL des réponses audio.
+URL_PUBLIQUE = os.getenv("URL_PUBLIQUE", "").rstrip("/")
+
 # --- Moteur IA vocal (notes vocales WhatsApp, français et yoruba) ---
 # Interrupteur : sans "1", les notes vocales reçoivent le menu comme avant.
 MOTEUR_VOCAL = os.getenv("MOTEUR_VOCAL", "0") == "1"

@@ -4,11 +4,16 @@
 import hashlib
 import hmac
 import logging
+from pathlib import Path
 
 import requests
 
 from app import gabarits
 from app.config import GOWA_BASIC_AUTH, GOWA_URL, GOWA_WEBHOOK_SECRET
+from app.moteur.modeles import ErreurMoteur
+
+# Dossier où le volume de GOWA est monté : le webhook donne "statics/media/…".
+GOWA_MEDIAS_DIR = "/gowa"
 
 log = logging.getLogger(__name__)
 
@@ -53,6 +58,29 @@ def envoyer_menu(
     envoyer_texte(
         destinataire, "\n".join([texte, "", *options, "", gabarits.REPONDRE_NUMERO])
     )
+
+
+def envoyer_audio(destinataire: str, ogg: bytes) -> None:
+    """Envoie une note vocale (ogg/opus)."""
+    r = requests.post(
+        f"{GOWA_URL}/send/audio",
+        data={"phone": destinataire, "ptt": "true"},
+        files={"audio": ("reponse.ogg", ogg, "audio/ogg")},
+        auth=_auth(),
+        timeout=60,
+    )
+    if r.status_code >= 400:
+        log.error("envoi audio GOWA refusé (%s) : %s", r.status_code, r.text)
+    r.raise_for_status()
+
+
+def telecharger_audio(chemin: str) -> bytes:
+    """Lit la note vocale téléchargée par GOWA (volume partagé, voir docker-compose.bot.yml)."""
+    racine = Path(GOWA_MEDIAS_DIR).resolve()
+    fichier = (racine / chemin).resolve()
+    if not fichier.is_relative_to(racine) or not fichier.is_file():
+        raise ErreurMoteur("note vocale GOWA introuvable")
+    return fichier.read_bytes()
 
 
 def messages_entrants(evenement: dict) -> list[dict]:
