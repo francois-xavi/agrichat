@@ -22,7 +22,7 @@ services:
       - gowa-medias:/app/statics
 
   api:
-    build: ./backend
+    build: .
     restart: unless-stopped
     env_file: .env
     environment:
