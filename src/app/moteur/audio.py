@@ -32,6 +32,26 @@ def _ffmpeg(arguments: list[str], entree: bytes) -> bytes:
     return bytes(r.stdout)
 
 
+def vers_ogg(donnees: bytes) -> bytes:
+    """Convertit un audio quelconque (webm du navigateur…) en ogg/opus, comme une note WhatsApp."""
+    return _ffmpeg(
+        [
+            "-i",
+            "pipe:0",
+            "-ac",
+            "1",
+            "-c:a",
+            "libopus",
+            "-b:a",
+            "32k",
+            "-f",
+            "ogg",
+            "pipe:1",
+        ],
+        donnees,
+    )
+
+
 def vers_mp3_16k(donnees: bytes) -> bytes:
     """Convertit un audio quelconque (note vocale ogg, wav…) en mp3 mono 16 kHz.
 

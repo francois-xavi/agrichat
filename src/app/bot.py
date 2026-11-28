@@ -1,5 +1,6 @@
 import logging
 from collections import OrderedDict
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 
 from app import db, gabarits, gowa, twilio_wa, whatsapp
@@ -11,6 +12,13 @@ log = logging.getLogger(__name__)
 
 BENIN = timezone(timedelta(hours=1))
 canal = {"gowa": gowa, "twilio": twilio_wa}.get(WHATSAPP_FOURNISSEUR, whatsapp)
+# Canal imposé le temps d'un message (simulateur de démo) ; sinon le canal configuré.
+canal_force: ContextVar = ContextVar("canal_force", default=None)
+
+
+def _canal():
+    return canal_force.get() or canal
+
 
 _MAX_MEMOIRE = 1000
 # Les webhooks peuvent livrer le même message plusieurs fois : on ignore les identifiants déjà traités.
@@ -35,14 +43,14 @@ def _nouveau(message_id: str) -> bool:
 
 
 def _envoyer_menu(numero: str, texte: str, bouton: str, lignes: list[dict]) -> None:
-    canal.envoyer_menu(numero, texte, bouton, bouton, lignes)
+    _canal().envoyer_menu(numero, texte, bouton, bouton, lignes)
     _retenir(_menus, numero, [l["id"] for l in lignes])
 
 
 def envoyer_menu_produits(numero: str) -> None:
     liste = db.produits()
     if not liste:
-        canal.envoyer_texte(numero, gabarits.AUCUN_PRODUIT)
+        _canal().envoyer_texte(numero, gabarits.AUCUN_PRODUIT)
         return
     _envoyer_menu(
         numero,
@@ -61,7 +69,7 @@ def envoyer_menu_marches(numero: str, produit_id: int) -> None:
         envoyer_menu_produits(numero)
         return
     if not marches:
-        canal.envoyer_texte(numero, gabarits.AUCUN_MARCHE.format(produit=produit))
+        _canal().envoyer_texte(numero, gabarits.AUCUN_MARCHE.format(produit=produit))
         envoyer_menu_produits(numero)
         return
     # Un marché par ville : l'utilisateur choisit sa ville, le marché est précisé à côté.
@@ -87,7 +95,7 @@ def envoyer_prix(numero: str, produit_id: int, marche_id: int) -> None:
         return
     texte = gabarits.reponse_prix(lignes[0], datetime.now(BENIN).date())
     _menus.pop(numero, None)
-    canal.envoyer_texte(numero, f"{texte}\n\n{gabarits.NOUVELLE_RECHERCHE}")
+    _canal().envoyer_texte(numero, f"{texte}\n\n{gabarits.NOUVELLE_RECHERCHE}")
 
 
 def _choix(message: dict) -> str:
@@ -103,7 +111,7 @@ def _choix(message: dict) -> str:
 def repondre_note_vocale(numero: str, reference: str) -> None:
     """Note vocale : moteur IA (langue, produit, ville), sinon retour au menu."""
     try:
-        reponse = pipeline.repondre(canal.telecharger_audio(reference))
+        reponse = pipeline.repondre(_canal().telecharger_audio(reference))
     except DemandeIncomplete as e:
         if e.produit_id is not None:
             envoyer_menu_marches(numero, e.produit_id)
@@ -116,10 +124,10 @@ def repondre_note_vocale(numero: str, reference: str) -> None:
         return
     _menus.pop(numero, None)
     # Le texte (avec les chiffres) part toujours ; l'audio en plus quand il existe.
-    canal.envoyer_texte(numero, reponse.texte)
+    _canal().envoyer_texte(numero, reponse.texte)
     if reponse.audio_ogg:
         try:
-            canal.envoyer_audio(numero, reponse.audio_ogg)
+            _canal().envoyer_audio(numero, reponse.audio_ogg)
         except Exception:
             log.exception("réponse audio non envoyée")
 
@@ -129,7 +137,7 @@ def traiter(message: dict) -> None:
         return
     numero = message["numero"]
     try:
-        if message.get("audio") and MOTEUR_VOCAL and hasattr(canal, "envoyer_audio"):
+        if message.get("audio") and MOTEUR_VOCAL and hasattr(_canal(), "envoyer_audio"):
             repondre_note_vocale(numero, message["audio"])
             return
         match _choix(message).split(":"):

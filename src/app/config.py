@@ -50,6 +50,8 @@ URL_PUBLIQUE = os.getenv("URL_PUBLIQUE", "").rstrip("/")
 # --- Moteur IA vocal (notes vocales WhatsApp, français et yoruba) ---
 # Interrupteur : sans "1", les notes vocales reçoivent le menu comme avant.
 MOTEUR_VOCAL = os.getenv("MOTEUR_VOCAL", "0") == "1"
+# Page /demo : conversation simulée dans le navigateur, sans WhatsApp.
+SIMULATEUR = os.getenv("SIMULATEUR", "0") == "1"
 # Serveur GPU (notebook Kaggle exposé par ngrok) : transcription et synthèse yoruba.
 KAGGLE_API_URL = os.getenv("KAGGLE_API_URL", "").rstrip("/")
 KAGGLE_API_KEY = os.getenv("KAGGLE_API_KEY", "")

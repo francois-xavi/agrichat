@@ -16,6 +16,16 @@ NOUVELLE_RECHERCHE = "Envoyez un message pour faire une nouvelle recherche."
 REPONDRE_NUMERO = "Répondez avec le numéro de votre choix."
 
 
+def menu_numerote(texte: str, lignes: list[dict]) -> str:
+    """Menu en texte simple : « 1. Cotonou (Marché de Dantokpa) », puis la consigne."""
+    options = [
+        f"{i}. {l['titre']}"
+        + (f" ({l['description']})" if l.get("description") else "")
+        for i, l in enumerate(lignes, start=1)
+    ]
+    return "\n".join([texte, "", *options, "", REPONDRE_NUMERO])
+
+
 def montant(valeur: Decimal) -> str:
     return f"{valeur:,.2f}".replace(",", " ").replace(".", ",")
 

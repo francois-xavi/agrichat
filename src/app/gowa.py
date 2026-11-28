@@ -50,14 +50,7 @@ def envoyer_texte(destinataire: str, texte: str) -> None:
 def envoyer_menu(
     destinataire: str, texte: str, bouton: str, titre_section: str, lignes: list[dict]
 ) -> None:
-    options = [
-        f"{i}. {l['titre']}"
-        + (f" ({l['description']})" if l.get("description") else "")
-        for i, l in enumerate(lignes, start=1)
-    ]
-    envoyer_texte(
-        destinataire, "\n".join([texte, "", *options, "", gabarits.REPONDRE_NUMERO])
-    )
+    envoyer_texte(destinataire, gabarits.menu_numerote(texte, lignes))
 
 
 def envoyer_audio(destinataire: str, ogg: bytes) -> None:

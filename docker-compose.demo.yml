@@ -1,0 +1,13 @@
+# Démo sans WhatsApp : l'API seule, avec la page de conversation simulée (même bot).
+#   docker compose -f docker-compose.demo.yml up -d --build
+#   puis http://localhost:8000/demo
+name: agrichat-demo
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      SIMULATEUR: "1"
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
