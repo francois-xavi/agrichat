@@ -1,0 +1,43 @@
+import type { TranslationKey } from './fr'
+
+// Textes de l'interface en yoruba.
+// BROUILLON : ces traductions doivent être relues et corrigées par un locuteur yoruba
+// avant tout test utilisateur. Les clés manquantes retombent sur le français.
+export const yo: Partial<Record<TranslationKey, string>> = {
+  'demo.banner': 'Àpẹẹrẹ ìdánwò ni àwọn iye owó yìí: wọn kì í ṣe òótọ́.',
+  'nav.home': 'Ojú-ìwé àkọ́kọ́',
+  'nav.prices': 'Iye owó',
+  'nav.markets': 'Àwọn ọjà',
+  'nav.compare': 'Ṣe àfiwé',
+  'nav.trends': 'Ìyípadà',
+  'nav.search': 'Ìwádìí',
+  'nav.analyses': 'Àyẹ̀wò',
+  'nav.sources': 'Orísun',
+  'nav.menu': 'Àkójọ',
+  'search.placeholder': 'Àgbàdo, Kétu…',
+  'search.label': 'Wá ọjà tàbí ibì kan',
+  'lang.label': 'Èdè',
+  'tagline': 'Iye owó tó tọ́, ní èdè rẹ.',
+  'footer.live': 'Àwọn ọjà ń di tuntun nígbà gbogbo',
+  'footer.explore': 'Ṣàwárí',
+  'footer.trust': 'Ìgbẹ́kẹ̀lé',
+  'footer.daily': 'Iye owó òní',
+  'footer.comparator': 'Àfiwé',
+  'footer.aboutLink': 'Nípa wa',
+  'footer.motto': '« Irinṣẹ́ ń sọ fún ọ, ìwọ ni o pinnu. »',
+  'footer.portalLang': 'Èdè:',
+  'fresh.recent': 'Tuntun',
+  'fresh.prudence': 'Ṣọ́ra',
+  'fresh.ancien': 'Ti pẹ́',
+  'action.listen': 'Gbọ́ ní Yorùbá',
+  'action.stop': 'Dúró',
+  'action.share': 'Pín lórí WhatsApp',
+  'action.details': 'Kíkún',
+  'action.compare': 'Ṣe àfiwé',
+  'action.trend': 'Wo ìyípadà',
+  'action.seeMarket': 'Wo ọjà yìí',
+  'action.otherPlace': 'Gbìyànjú ibòmíràn',
+  'action.home': 'Padà sí ojú-ìwé àkọ́kọ́',
+  'common.source': 'Orísun',
+  'common.noReleve': 'Kò sí iye owó',
+}

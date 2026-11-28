@@ -27,6 +27,7 @@ SIM Agricole ──(collecte quotidienne)──> PostgreSQL (Supabase) ──> A
 - `src/collector/` : collecte des prix. L'API du SIM n'est pas documentée : recherche par nom exact de produit, pagination, filtre `market=` inutilisable, identifiant produit tiré de l'URL de l'image.
 - `src/app/` : API FastAPI, bot (`bot.py`), gabarits de réponse (`gabarits.py`), canaux WhatsApp `whatsapp.py` (Meta) et `gowa.py`.
 - `db/schema.sql` : schéma PostgreSQL portable ; `db/supabase.sql` : réglages propres à Supabase (RLS) ; `db/migrer.py` : copie d'une base vers une autre (ex. Supabase vers un serveur iSHEERO).
+- `frontend/` : site web React, TypeScript et Vite (hors Quality Guard, qui ne contrôle que le Python).
 
 ## Lancer le projet
 
@@ -50,6 +51,8 @@ pytest                                                 # tests unitaires, sans b
 ```
 
 Sous PowerShell, remplacer `PYTHONPATH=src` par `$env:PYTHONPATH="src";` en début de ligne.
+
+Site web : `cd 01-agriculture/frontend`, `npm ci`, puis `npm run dev`.
 
 ### Bot WhatsApp avec GOWA (Docker)
 
@@ -77,6 +80,7 @@ docker compose run --rm collecte                      # à placer dans le cronta
 src/         code de la solution (contrôlé par Quality Guard)
 tests/       tests pytest (contrôlés)
 db/          schéma SQL et script de migration
+frontend/    site web React / Vite (non contrôlé)
 docs/        présentation, captures (non contrôlés)
 ```
 
