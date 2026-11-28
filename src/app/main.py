@@ -20,7 +20,28 @@ async def lifespan(_: FastAPI):
     db.pool.close()
 
 
-app = FastAPI(title="Prix agricoles", lifespan=lifespan)
+DESCRIPTION = """
+Prix des marchés agricoles du Bénin, collectés chaque jour sur le SIM Agricole
+(simagricole-harmonise.bj) et servis au chatbot WhatsApp.
+
+* **Prix** : lecture seule, dernier prix connu par produit et par marché. Les chiffres
+  viennent uniquement de la base, jamais d'un modèle d'IA.
+* **WhatsApp** : webhooks appelés par Meta, GOWA ou Twilio, pas par un client humain.
+"""
+
+TAGS = [
+    {"name": "Prix", "description": "Produits, marchés et derniers prix collectés."},
+    {"name": "WhatsApp", "description": "Webhooks des canaux WhatsApp (signés)."},
+    {"name": "Supervision", "description": "État du service."},
+]
+
+app = FastAPI(
+    title="AgriChat : prix des marchés agricoles",
+    description=DESCRIPTION,
+    version="1.1.0",
+    openapi_tags=TAGS,
+    lifespan=lifespan,
+)
 
 if CORS_ORIGINS:
     app.add_middleware(
@@ -31,42 +52,52 @@ if CORS_ORIGINS:
     )
 
 
-@app.get("/health")
+@app.get("/health", tags=["Supervision"])
 def health():
+    """Vérifie que l'API répond et que la base est joignable."""
     return {"ok": db.ping()}
 
 
-@app.get("/produits")
+@app.get("/produits", tags=["Prix"])
 def lister_produits():
+    """Produits qui ont au moins un prix collecté (`produit_id`, `sim_id`, `produit`)."""
     return db.produits()
 
 
-@app.get("/marches")
+@app.get("/marches", tags=["Prix"])
 def lister_marches(produit_id: int | None = None):
+    """Marchés qui ont un prix, éventuellement pour un seul produit (`marche_id`, `marche`, `ville`)."""
     return [
         {k: v for k, v in m.items() if k != "nom_normalise"}
         for m in db.marches(produit_id)
     ]
 
 
-@app.get("/prix")
+@app.get("/prix", tags=["Prix"])
 def lister_prix(produit_id: int | None = None, marche_id: int | None = None):
+    """Dernier prix connu par produit et par marché, filtrable par `produit_id` et `marche_id`.
+
+    Champs : `prix_reference`, `prix_min`, `prix_max` (FCFA), `unite`, `nb_observations`,
+    `collecte_le` (date de collecte), `source`, plus les identifiants et noms du produit et du marché.
+    """
     return db.prix(produit_id, marche_id)
 
 
-@app.get("/webhook", response_class=PlainTextResponse)
+@app.get("/webhook", response_class=PlainTextResponse, tags=["WhatsApp"])
 def verifier_webhook(
     mode: str = Query("", alias="hub.mode"),
     token: str = Query("", alias="hub.verify_token"),
     challenge: str = Query("", alias="hub.challenge"),
 ):
+    """Vérification du webhook par Meta (renvoie `hub.challenge` si le jeton est bon)."""
     if mode == "subscribe" and WHATSAPP_VERIFY_TOKEN and token == WHATSAPP_VERIFY_TOKEN:
         return challenge
     raise HTTPException(status_code=403)
 
 
-@app.post("/webhook")
+@app.post("/webhook", tags=["WhatsApp"])
 async def recevoir_webhook(request: Request, taches: BackgroundTasks):
+    """Messages Meta Cloud API, signés par `X-Hub-Signature-256` (sinon 401)."""
     corps = await request.body()
     if not whatsapp.signature_valide(corps, request.headers.get("X-Hub-Signature-256")):
         raise HTTPException(status_code=401)
@@ -76,8 +107,9 @@ async def recevoir_webhook(request: Request, taches: BackgroundTasks):
     return {"ok": True}
 
 
-@app.post("/webhook/gowa")
+@app.post("/webhook/gowa", tags=["WhatsApp"])
 async def recevoir_webhook_gowa(request: Request, taches: BackgroundTasks):
+    """Messages GOWA (WhatsApp Web), signés par `X-Hub-Signature-256` (sinon 401)."""
     corps = await request.body()
     if not gowa.signature_valide(corps, request.headers.get("X-Hub-Signature-256")):
         raise HTTPException(status_code=401)
@@ -86,8 +118,9 @@ async def recevoir_webhook_gowa(request: Request, taches: BackgroundTasks):
     return {"ok": True}
 
 
-@app.post(twilio_wa.CHEMIN_WEBHOOK)
+@app.post(twilio_wa.CHEMIN_WEBHOOK, tags=["WhatsApp"])
 async def recevoir_webhook_twilio(request: Request, taches: BackgroundTasks):
+    """Messages Twilio (formulaire), signés par `X-Twilio-Signature` (sinon 401)."""
     # Twilio envoie un formulaire ; la réponse part ensuite par l'API REST
     # (le moteur vocal peut dépasser le délai d'attente du webhook).
     parametres = dict(
@@ -102,8 +135,9 @@ async def recevoir_webhook_twilio(request: Request, taches: BackgroundTasks):
     return Response("<Response/>", media_type="text/xml")
 
 
-@app.get("/medias/{nom}")
+@app.get("/medias/{nom}", tags=["WhatsApp"])
 def servir_media(nom: str):
+    """Réponse vocale (ogg) gardée 15 minutes, le temps que Twilio la récupère."""
     contenu = medias.lire(nom.removesuffix(".ogg"))
     if contenu is None:
         raise HTTPException(status_code=404)
