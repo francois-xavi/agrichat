@@ -15,7 +15,8 @@ services:
       WHATSAPP_WEBHOOK_EVENTS: message
       WHATSAPP_WEBHOOK_IGNORE_JIDS: "@g.us"
     ports:
-      - "127.0.0.1:3000:3000"
+      # Interface GOWA, jamais exposée sur internet. GOWA_PORT si 3000 est déjà pris (ex. Dokploy).
+      - "127.0.0.1:${GOWA_PORT:-3000}:3000"
     volumes:
       # La session WhatsApp (QR scanné) vit ici : ne pas supprimer ce volume.
       - gowa-sessions:/app/storages
