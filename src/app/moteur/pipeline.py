@@ -2,6 +2,7 @@
 
 import logging
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from typing import Any
 
 from app import db, gabarits
@@ -64,17 +65,18 @@ def _chercher_lignes(
 
 
 def _voix(langue: Langue, lignes: list[dict[str, Any]], direct: bool) -> bytes | None:
-    """Réponse parlée (étapes 6 à 8) ; None si elle échoue, le texte part alors seul.
+    """Réponse parlée (étapes 6 à 8) ; None si elle échoue, le texte est alors déjà parti seul.
 
-    ``direct`` : un seul marché, celui qui était demandé. Sinon (plusieurs marchés, ou
-    un autre marché que celui cité) la liste est lue en français ; en yoruba on ne lit
-    pas de liste de prix, le texte avec les chiffres suffit.
+    ``direct`` : un seul marché, celui qui était demandé ; sinon la liste des marchés est lue.
     """
     try:
         if langue is Langue.YORUBA:
-            if not direct:
-                return None
-            return serveur_gpu.synthetiser(redaction.phrase_yoruba(lignes[0]))
+            phrase = (
+                redaction.phrase_yoruba(lignes[0])
+                if direct
+                else redaction.phrase_yoruba_marches(lignes)
+            )
+            return serveur_gpu.synthetiser(phrase)
         phrase = (
             redaction.phrase_francais(lignes[0])
             if direct
@@ -93,7 +95,7 @@ def _construire(
     marches: list[dict[str, Any]],
     avec_voix: bool,
 ) -> Reponse:
-    """Réponse à une demande comprise : texte du gabarit, avec ou sans voix."""
+    """Réponse à une demande comprise : texte du gabarit tout de suite, voix à fabriquer ensuite."""
     lignes, ville_absente = _chercher_lignes(termes, produits, marches)
     aujourd_hui = datetime.now(_FUSEAU_BENIN).date()
     direct = len(lignes) == 1 and ville_absente is None
@@ -103,8 +105,9 @@ def _construire(
         texte = gabarits.reponse_prix_marches(lignes, aujourd_hui, ville_absente)
     return Reponse(
         texte=f"{texte}\n\n{gabarits.NOUVELLE_RECHERCHE}",
-        audio_ogg=_voix(langue, lignes, direct) if avec_voix else None,
+        audio_ogg=None,
         langue=langue,
+        voix=partial(_voix, langue, lignes, direct) if avec_voix else None,
     )
 
 
@@ -112,7 +115,7 @@ def repondre(note: bytes) -> Reponse:
     """Répond à une note vocale (ogg de WhatsApp), en texte et à l'oral.
 
     Le texte, avec produit, marché, ville et prix en chiffres, vient du gabarit
-    existant et part toujours. Lève DemandeIncomplete ou ErreurMoteur quand la note
+    existant et part toujours, avant l'audio (``Reponse.audio()``, plus long à produire). Lève DemandeIncomplete ou ErreurMoteur quand la note
     n'est pas exploitable : l'appelant retombe alors sur le menu.
     """
     produits, marches = _referentiel()

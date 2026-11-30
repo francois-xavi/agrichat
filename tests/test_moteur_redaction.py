@@ -173,3 +173,57 @@ def test_consigne_nlu_reprend_les_noms_yoruba(monkeypatch):
     assert "Àgbàdo = Maïs Grain Sec" in prompts.nlu(["Maïs Grain Sec"], [])
     monkeypatch.setattr(prompts, "NOMS_PRODUITS_YORUBA", {})
     assert "yoruba :" not in prompts.nlu(["Maïs Grain Sec"], [])
+
+
+# ---------- phrase yoruba sur plusieurs marchés ----------
+
+LIGNES = [LIGNE, AUTRE_LIGNE]
+PHRASE_OK = "Àgbàdo : ní Dantokpa ọgọ́fà àti márùn-ún, ní N'Dali ọgọ́rùn-ún"
+
+
+def test_yoruba_marches_phrase_valide_et_faits_transmis(modele):
+    modele["reponse"] = {"phrase": PHRASE_OK, "prix": [125, 100]}
+    assert redaction.phrase_yoruba_marches(LIGNES) == PHRASE_OK
+    systeme, utilisateur = modele["envoyes"][0]
+    assert "plusieurs marchés" in systeme["content"]
+    assert (
+        '"prix": 125' in utilisateur["content"]
+        and '"prix": 100' in utilisateur["content"]
+    )
+    assert '"marche": "Marché de N\'Dali"' in utilisateur["content"]
+
+
+@pytest.mark.parametrize(
+    "reponse, motif",
+    [
+        ({"phrase": "", "prix": [125, 100]}, "vide"),
+        ({"phrase": "a" * 501, "prix": [125, 100]}, "longue"),
+        ({"phrase": "Dantokpa 125, N'Dali 100", "prix": [125, 100]}, "chiffres"),
+        ({"phrase": PHRASE_OK, "prix": [100, 125]}, "prix"),  # ordre inversé
+        ({"phrase": PHRASE_OK, "prix": [125]}, "prix"),
+        ({"phrase": PHRASE_OK, "prix": 125}, "prix"),
+        ({"phrase": PHRASE_OK}, "prix"),
+        (
+            {"phrase": "Ní Dantokpa ọgọ́fà", "prix": [125, 100]},
+            "marché",
+        ),  # N'Dali oublié
+    ],
+)
+def test_yoruba_marches_phrase_refusee(modele, reponse, motif):
+    modele["reponse"] = reponse
+    with pytest.raises(ErreurMoteur, match=motif):
+        redaction.phrase_yoruba_marches(LIGNES)
+
+
+def test_yoruba_marches_le_mot_du_produit_est_exige(modele, monkeypatch):
+    monkeypatch.setattr(redaction, "NOMS_PRODUITS_YORUBA", {"Maïs Grain Sec": "Ìṣu"})
+    modele["reponse"] = {"phrase": PHRASE_OK, "prix": [125, 100]}
+    with pytest.raises(ErreurMoteur, match="produit"):
+        redaction.phrase_yoruba_marches(LIGNES)
+
+
+def test_consigne_multi_marches_interdit_les_chiffres_et_fixe_l_ordre():
+    consigne = prompts.redaction_yoruba_marches()
+    assert "jamais de chiffres" in consigne
+    assert "dans l'ordre" in consigne
+    assert "même ordre" in consigne

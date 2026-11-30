@@ -105,6 +105,9 @@ def moteur(monkeypatch):
         pipeline.redaction, "phrase_francais_marches", lambda ls: "phrase fr marches"
     )
     monkeypatch.setattr(pipeline.redaction, "phrase_yoruba", lambda l: "phrase yo")
+    monkeypatch.setattr(
+        pipeline.redaction, "phrase_yoruba_marches", lambda ls: "phrase yo marches"
+    )
 
     def voix(cle, nom):
         def faux(phrase):
@@ -130,7 +133,7 @@ def noms(journal):
 def test_francais_de_bout_en_bout(moteur):
     r = pipeline.repondre(b"note")
     assert r.langue is Langue.FRANCAIS
-    assert r.audio_ogg == b"OggS-fr"
+    assert r.audio() == b"OggS-fr"
     assert "Maïs Grain Sec au Marché de Dantokpa (Cotonou)" in r.texte
     assert "125,00 FCFA/kg" in r.texte
     assert r.texte.endswith("Envoyez un message pour faire une nouvelle recherche.")
@@ -154,7 +157,7 @@ def test_yoruba_transcrit_comprend_puis_repond_en_yoruba(moteur):
     moteur["langue"] = Langue.YORUBA
     r = pipeline.repondre(b"note")
     assert r.langue is Langue.YORUBA
-    assert r.audio_ogg == b"OggS-yo"
+    assert r.audio() == b"OggS-yo"
     assert "125,00 FCFA/kg" in r.texte  # le texte, avec les chiffres, reste en français
     journal = moteur["journal"]
     assert ("stt", b"note") in journal  # le serveur GPU reçoit la note d'origine
@@ -174,6 +177,7 @@ def test_ville_absente_donne_le_prix_dans_chaque_marche(moteur):
     assert "Marché de N'Dali (N'Dali) : 100,00 FCFA/kg" in r.texte
     assert "Pas de prix récent" not in r.texte
     assert ("prix", 1, None) in moteur["journal"]
+    assert r.audio() == b"OggS-fr"
     assert ("tts_fr", "phrase fr marches") in moteur["journal"]  # la liste est lue
 
 
@@ -198,9 +202,9 @@ def test_ville_sans_prix_pour_ce_produit_autre_marche_seul_reste_signale(moteur)
     r = pipeline.repondre(b"note")
     assert "Pas de prix récent à Cotonou." in r.texte
     assert "N'Dali (N'Dali) : 100,00 FCFA/kg" in r.texte
-    assert ("tts_fr", "phrase fr marches") in moteur[
-        "journal"
-    ]  # pas la phrase d'un marché « direct »
+    r.audio()
+    # La liste est lue, pas la phrase d'un marché « direct » : la ville demandée n'est pas celle-là.
+    assert ("tts_fr", "phrase fr marches") in moteur["journal"]
 
 
 def test_un_seul_marche_suivi_et_aucune_ville_citee_reponse_directe(moteur):
@@ -208,16 +212,32 @@ def test_un_seul_marche_suivi_et_aucune_ville_citee_reponse_directe(moteur):
     moteur["termes"] = Termes("mais", None)
     r = pipeline.repondre(b"note")
     assert "Maïs Grain Sec au Marché de N'Dali (N'Dali) : 100,00 FCFA/kg." in r.texte
+    r.audio()
     assert ("tts_fr", "phrase fr") in moteur["journal"]
 
 
-def test_yoruba_plusieurs_marches_texte_seul(moteur):
+def test_yoruba_plusieurs_marches_texte_et_audio(moteur):
     moteur["langue"] = Langue.YORUBA
     moteur["termes"] = Termes("mais", None)
     r = pipeline.repondre(b"note")
-    assert r.audio_ogg is None
     assert "Dantokpa" in r.texte and "N'Dali" in r.texte
-    assert not {"tts_yo", "tts_fr"} & set(noms(moteur["journal"]))
+    assert r.audio() == b"OggS-yo"
+    assert ("tts_yo", "phrase yo marches") in moteur["journal"]
+    assert "tts_fr" not in noms(moteur["journal"])
+
+
+# ---------- le texte est prêt avant l'audio, et ne dépend pas de lui ----------
+
+
+def test_la_voix_n_est_fabriquee_qu_a_la_demande(moteur):
+    r = pipeline.repondre(b"note")
+    assert r.audio_ogg is None
+    assert "125,00 FCFA/kg" in r.texte
+    assert not {"tts_fr", "tts_yo"} & set(
+        noms(moteur["journal"])
+    )  # rien n'a été synthétisé
+    assert r.audio() == b"OggS-fr"
+    assert ("tts_fr", "phrase fr") in moteur["journal"]
 
 
 # ---------- demande inexploitable ----------
@@ -255,8 +275,8 @@ def test_echec_du_routeur_remonte(moteur, monkeypatch):
 def test_voix_en_echec_le_texte_part_quand_meme(moteur):
     moteur["voix_fr"] = ErreurMoteur("saturé")
     r = pipeline.repondre(b"note")
-    assert r.audio_ogg is None
     assert "125,00 FCFA/kg" in r.texte
+    assert r.audio() is None
 
 
 def test_redaction_yoruba_refusee_le_texte_part_sans_audio(moteur, monkeypatch):
@@ -267,9 +287,9 @@ def test_redaction_yoruba_refusee_le_texte_part_sans_audio(moteur, monkeypatch):
 
     monkeypatch.setattr(pipeline.redaction, "phrase_yoruba", refus)
     r = pipeline.repondre(b"note")
-    assert r.audio_ogg is None
-    assert "tts_yo" not in noms(moteur["journal"])
     assert "Maïs Grain Sec" in r.texte
+    assert r.audio() is None
+    assert "tts_yo" not in noms(moteur["journal"])
 
 
 # ---------- message écrit ----------
@@ -278,7 +298,7 @@ def test_redaction_yoruba_refusee_le_texte_part_sans_audio(moteur, monkeypatch):
 def test_message_ecrit_un_marche_texte_seul(moteur):
     r = pipeline.repondre_texte("prix du maïs à Cotonou ?")
     assert r.langue is Langue.FRANCAIS
-    assert r.audio_ogg is None
+    assert r.voix is None and r.audio() is None
     assert "Maïs Grain Sec au Marché de Dantokpa (Cotonou) : 125,00 FCFA/kg." in r.texte
     journal = moteur["journal"]
     assert not {"routeur", "stt", "tts_fr", "tts_yo"} & set(noms(journal))
@@ -293,7 +313,7 @@ def test_message_ecrit_sans_ville_donne_tous_les_marches(moteur):
     r = pipeline.repondre_texte("quel est le prix du maïs ?")
     assert "Marché de Dantokpa (Cotonou) : 125,00 FCFA/kg" in r.texte
     assert "Marché de N'Dali (N'Dali) : 100,00 FCFA/kg" in r.texte
-    assert r.audio_ogg is None
+    assert r.audio() is None
 
 
 def test_message_ecrit_sans_produit_demande_le_menu(moteur):

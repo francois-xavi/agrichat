@@ -112,3 +112,81 @@ def test_apres_la_reponse_le_menu_en_attente_est_oublie(canal, moteur):
     bot._menus["229"] = ["p:1", "p:2"]
     bot.traiter(ecrit("1", "prix du maïs"))
     assert "229" not in bot._menus
+
+
+# ---------- note vocale : le texte part avant l'audio, et ne dépend pas de lui ----------
+
+
+class CanalVocal(CanalFactice):
+    def telecharger_audio(self, reference):
+        return b"note"
+
+    def envoyer_audio(self, numero, ogg):
+        self.envois.append(("audio", ogg))
+
+
+@pytest.fixture
+def vocal(monkeypatch, canal):
+    c = CanalVocal()
+    monkeypatch.setattr(bot, "canal", c)
+    return c
+
+
+def note(id_):
+    return {"id": id_, "numero": "229", "texte": "", "choix": "", "audio": "ref"}
+
+
+def reponse_a_voix(c, voix):
+    """Réponse dont l'audio est fabriqué par ``voix`` ; note dans ``c.envois`` quand il l'est."""
+
+    def fabriquer():
+        c.envois.append(("voix demandée",))
+        return voix()
+
+    return Reponse("Maïs : 125 FCFA/kg", None, Langue.FRANCAIS, voix=fabriquer)
+
+
+def test_le_texte_part_avant_que_l_audio_soit_fabrique(vocal, monkeypatch):
+    r = reponse_a_voix(vocal, lambda: b"OggS")
+    monkeypatch.setattr(bot.pipeline, "repondre", lambda audio: r)
+    bot.traiter(note("1"))
+    assert vocal.envois == [
+        ("texte", "Maïs : 125 FCFA/kg"),
+        ("voix demandée",),
+        ("audio", b"OggS"),
+    ]
+
+
+def test_audio_en_echec_le_texte_est_deja_parti(vocal, monkeypatch):
+    def plante():
+        raise RuntimeError("Kaggle hors service")
+
+    r = reponse_a_voix(vocal, plante)
+    monkeypatch.setattr(bot.pipeline, "repondre", lambda audio: r)
+    bot.traiter(note("1"))
+    assert vocal.envois == [("texte", "Maïs : 125 FCFA/kg"), ("voix demandée",)]
+
+
+def test_audio_vide_rien_n_est_envoye_apres_le_texte(vocal, monkeypatch):
+    r = reponse_a_voix(vocal, lambda: None)
+    monkeypatch.setattr(bot.pipeline, "repondre", lambda audio: r)
+    bot.traiter(note("1"))
+    assert [e[0] for e in vocal.envois] == ["texte", "voix demandée"]
+
+
+def test_reponse_avec_audio_deja_pret_est_envoyee_telle_quelle(vocal, monkeypatch):
+    r = Reponse("Maïs : 125 FCFA/kg", b"OggS", Langue.YORUBA)
+    monkeypatch.setattr(bot.pipeline, "repondre", lambda audio: r)
+    bot.traiter(note("1"))
+    assert vocal.envois == [("texte", "Maïs : 125 FCFA/kg"), ("audio", b"OggS")]
+
+
+def test_envoi_de_l_audio_refuse_le_texte_est_deja_parti(vocal, monkeypatch):
+    def refuse(numero, ogg):
+        raise OSError("GOWA refuse")
+
+    monkeypatch.setattr(vocal, "envoyer_audio", refuse)
+    r = Reponse("Maïs : 125 FCFA/kg", b"OggS", Langue.YORUBA)
+    monkeypatch.setattr(bot.pipeline, "repondre", lambda audio: r)
+    bot.traiter(note("1"))
+    assert vocal.envois == [("texte", "Maïs : 125 FCFA/kg")]

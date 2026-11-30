@@ -120,13 +120,14 @@ def repondre_note_vocale(numero: str, reference: str) -> None:
         envoyer_menu_produits(numero)
         return
     _menus.pop(numero, None)
-    # Le texte (avec les chiffres) part toujours ; l'audio en plus quand il existe.
+    # Le texte (avec les chiffres) part tout de suite, sans attendre l'audio, et ne dépend pas de lui.
     canal.envoyer_texte(numero, reponse.texte)
-    if reponse.audio_ogg:
-        try:
-            canal.envoyer_audio(numero, reponse.audio_ogg)
-        except Exception:
-            log.exception("réponse audio non envoyée")
+    try:
+        audio = reponse.audio()
+        if audio:
+            canal.envoyer_audio(numero, audio)
+    except Exception:
+        log.exception("réponse audio non envoyée")
 
 
 def repondre_message_ecrit(numero: str, texte: str) -> None:

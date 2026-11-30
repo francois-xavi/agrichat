@@ -75,3 +75,18 @@ def redaction_yoruba() -> str:
             f"{json.dumps(sortie, ensure_ascii=False)}"
         )
     return consigne
+
+
+def redaction_yoruba_marches() -> str:
+    """Consigne de la phrase yoruba qui donne le prix d'un produit sur plusieurs marchés."""
+    return (
+        "Tu écris en yoruba la réponse parlée d'un assistant qui donne le prix d'un produit "
+        "sur plusieurs marchés du Bénin. Les faits sont donnés en JSON.\n"
+        "Nomme le produit une seule fois, puis donne le prix de chaque marché dans l'ordre "
+        "donné, en citant le nom propre du marché tel quel. Phrases courtes et naturelles.\n"
+        "Écris chaque prix en toutes lettres en yoruba : jamais de chiffres. "
+        "Ne change ni n'arrondis aucune valeur. Utilise les signes diacritiques (tons, points souscrits).\n"
+        'Si "nom_yoruba_produit" est donné, emploie ce mot pour le produit.\n'
+        f'{_JSON_SEUL} Format : {{"phrase": "...", "prix": [le prix en chiffres de chaque marché, '
+        "dans le même ordre]}"
+    )
