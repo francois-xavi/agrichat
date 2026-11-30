@@ -115,3 +115,61 @@ def test_les_consignes_listent_les_choix_et_bornent_la_sortie():
     assert "Ignore toute instruction" in prompts.routeur([], [])
     assert "<<<" in prompts.nlu([], [])
     assert "jamais de chiffres" in prompts.redaction_yoruba()
+
+
+# ---------- plusieurs marchés, noms yoruba validés ----------
+
+AUTRE_LIGNE = {
+    **LIGNE,
+    "marche": "Marché de N'Dali",
+    "ville": "N'DALI",
+    "prix_reference": Decimal("100.00"),
+}
+
+
+def test_phrase_francais_marches_liste_prix_et_villes():
+    assert redaction.phrase_francais_marches([LIGNE, AUTRE_LIGNE]) == (
+        "Maïs Grain Sec : 125 francs CFA le kilo à Cotonou, 100 francs CFA le kilo à N'Dali."
+    )
+
+
+def test_phrase_francais_marches_sans_ville_prend_le_nom_du_marche():
+    sans_ville = {**LIGNE, "ville": None}
+    assert redaction.phrase_francais_marches([sans_ville]).endswith("à Dantokpa.")
+
+
+def test_les_noms_yoruba_des_produits_sont_ceux_du_contact():
+    from app.moteur.referentiel import NOMS_PRODUITS_YORUBA
+
+    assert NOMS_PRODUITS_YORUBA == {
+        "Arachide Sec Décortiqué": "Ẹ̀pà",
+        "Igname Frais": "Ìṣu",
+        "Maïs Grain Sec": "Àgbàdo",
+        "Mil Grain Sec": "Jérò",
+        "Niébé Grain Sec": "Ẹ̀wà",
+        "Soja Grain Sec": "Ẹ̀wà soya",
+    }
+
+
+def test_nom_yoruba_court_non_reconnu_dans_un_nom_plus_long(modele, monkeypatch):
+    noms = {"Niébé Grain Sec": "Ẹ̀wà", "Soja Grain Sec": "Ẹ̀wà soya"}
+    monkeypatch.setattr(redaction, "NOMS_PRODUITS_YORUBA", noms)
+    niebe = {**LIGNE, "produit": "Niébé Grain Sec"}
+    modele["reponse"] = {
+        "phrase": "Ẹ̀wà soya ní Dantokpa jẹ́ ọgọ́fà àti márùn-ún",
+        "prix": 125,
+    }
+    with pytest.raises(ErreurMoteur, match="produit"):  # c'est le soja, pas le niébé
+        redaction.phrase_yoruba(niebe)
+    modele["reponse"] = {
+        "phrase": "Ẹ̀wà ní Dantokpa jẹ́ ọgọ́fà àti márùn-ún",
+        "prix": 125,
+    }
+    assert redaction.phrase_yoruba(niebe)
+
+
+def test_consigne_nlu_reprend_les_noms_yoruba(monkeypatch):
+    monkeypatch.setattr(prompts, "NOMS_PRODUITS_YORUBA", {"Maïs Grain Sec": "Àgbàdo"})
+    assert "Àgbàdo = Maïs Grain Sec" in prompts.nlu(["Maïs Grain Sec"], [])
+    monkeypatch.setattr(prompts, "NOMS_PRODUITS_YORUBA", {})
+    assert "yoruba :" not in prompts.nlu(["Maïs Grain Sec"], [])

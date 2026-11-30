@@ -21,25 +21,38 @@ MARCHES = [
     },
     {
         "marche_id": 11,
+        "marche": "Marché de N'Dali",
+        "ville": "N'DALI",
+        "nom_normalise": MARCHES_RETENUS[5],
+    },
+    {
+        "marche_id": 99,
         "marche": "Marché de Autre",
         "ville": "AUTRE",
         "nom_normalise": "MARCHE DE HORS DEMO",
     },
 ]
-LIGNE = {
-    "produit_id": 1,
-    "produit": "Maïs Grain Sec",
-    "marche_id": 10,
-    "marche": "Marché de Dantokpa",
-    "ville": "COTONOU",
-    "collecte_le": date(2026, 11, 25),
-    "source": "SIM",
-    "prix_reference": Decimal("125.00"),
-    "prix_min": Decimal("120.00"),
-    "prix_max": Decimal("130.00"),
-    "nb_observations": 3,
-    "unite": "FCFA/kg",
-}
+
+
+def ligne(marche_id, marche, ville, prix):
+    return {
+        "produit_id": 1,
+        "produit": "Maïs Grain Sec",
+        "marche_id": marche_id,
+        "marche": marche,
+        "ville": ville,
+        "collecte_le": date(2026, 11, 25),
+        "source": "SIM",
+        "prix_reference": Decimal(prix),
+        "prix_min": Decimal(prix),
+        "prix_max": Decimal(prix),
+        "nb_observations": 1,
+        "unite": "FCFA/kg",
+    }
+
+
+DANTOKPA = ligne(10, "Marché de Dantokpa", "COTONOU", "125.00")
+NDALI = ligne(11, "Marché de N'Dali", "N'DALI", "100.00")
 
 
 @pytest.fixture
@@ -48,7 +61,7 @@ def moteur(monkeypatch):
     etat = {
         "langue": Langue.FRANCAIS,
         "termes": Termes("mais", "Cotonou"),
-        "lignes": [LIGNE],
+        "lignes": [DANTOKPA, NDALI],
         "voix_fr": b"OggS-fr",
         "voix_yo": b"OggS-yo",
         "journal": [],
@@ -59,17 +72,21 @@ def moteur(monkeypatch):
     monkeypatch.setattr(pipeline.db, "marches", lambda: MARCHES)
     monkeypatch.setattr(
         pipeline.db,
-        "prix",
-        lambda p, m: journal.append(("prix", p, m)) or etat["lignes"],
+        "marches_menu",
+        lambda pid: [m for m in MARCHES if m["nom_normalise"] in MARCHES_RETENUS],
     )
+
+    def faux_prix(produit_id, marche_id=None):
+        journal.append(("prix", produit_id, marche_id))
+        return [l for l in etat["lignes"] if marche_id in (None, l["marche_id"])]
+
+    monkeypatch.setattr(pipeline.db, "prix", faux_prix)
     monkeypatch.setattr(pipeline.audio, "vers_mp3_16k", lambda note: b"mp3:" + note)
 
     def faux_routeur(mp3, produits, villes):
         journal.append(("routeur", mp3, produits, villes))
-        return Routage(
-            etat["langue"],
-            etat["termes"] if etat["langue"] is Langue.FRANCAIS else Termes(),
-        )
+        termes = etat["termes"] if etat["langue"] is Langue.FRANCAIS else Termes()
+        return Routage(etat["langue"], termes)
 
     monkeypatch.setattr(pipeline.routeur, "router", faux_routeur)
     monkeypatch.setattr(
@@ -78,12 +95,15 @@ def moteur(monkeypatch):
         lambda note: journal.append(("stt", note)) or "texte yoruba",
     )
 
-    def faux_nlu(texte, produits, villes):
-        journal.append(("nlu", texte))
+    def faux_nlu(texte, produits, villes, langue):
+        journal.append(("nlu", texte, langue, produits, villes))
         return etat["termes"]
 
     monkeypatch.setattr(pipeline.nlu, "extraire", faux_nlu)
     monkeypatch.setattr(pipeline.redaction, "phrase_francais", lambda l: "phrase fr")
+    monkeypatch.setattr(
+        pipeline.redaction, "phrase_francais_marches", lambda ls: "phrase fr marches"
+    )
     monkeypatch.setattr(pipeline.redaction, "phrase_yoruba", lambda l: "phrase yo")
 
     def voix(cle, nom):
@@ -100,6 +120,13 @@ def moteur(monkeypatch):
     return etat
 
 
+def noms(journal):
+    return [e[0] for e in journal]
+
+
+# ---------- note vocale, un marché désigné ----------
+
+
 def test_francais_de_bout_en_bout(moteur):
     r = pipeline.repondre(b"note")
     assert r.langue is Langue.FRANCAIS
@@ -107,10 +134,9 @@ def test_francais_de_bout_en_bout(moteur):
     assert "Maïs Grain Sec au Marché de Dantokpa (Cotonou)" in r.texte
     assert "125,00 FCFA/kg" in r.texte
     assert r.texte.endswith("Envoyez un message pour faire une nouvelle recherche.")
-    journal = moteur["journal"]
-    assert ("prix", 1, 10) in journal
-    assert ("tts_fr", "phrase fr") in journal
-    assert not any(e[0] in ("stt", "nlu", "tts_yo") for e in journal)
+    assert ("prix", 1, 10) in moteur["journal"]
+    assert ("tts_fr", "phrase fr") in moteur["journal"]
+    assert not {"stt", "nlu", "tts_yo"} & set(noms(moteur["journal"]))
 
 
 def test_le_routeur_recoit_le_mp3_et_seulement_les_marches_retenus(moteur):
@@ -118,7 +144,10 @@ def test_le_routeur_recoit_le_mp3_et_seulement_les_marches_retenus(moteur):
     _, mp3, produits, villes = moteur["journal"][0]
     assert mp3 == b"mp3:note"
     assert produits == ["Maïs Grain Sec", "Soja Grain Sec"]
-    assert villes == ["Cotonou (marché de Dantokpa)"]
+    assert villes == [
+        "Cotonou (marché de Dantokpa)",
+        "N'Dali (marché de N'Dali)",
+    ]
 
 
 def test_yoruba_transcrit_comprend_puis_repond_en_yoruba(moteur):
@@ -129,9 +158,69 @@ def test_yoruba_transcrit_comprend_puis_repond_en_yoruba(moteur):
     assert "125,00 FCFA/kg" in r.texte  # le texte, avec les chiffres, reste en français
     journal = moteur["journal"]
     assert ("stt", b"note") in journal  # le serveur GPU reçoit la note d'origine
-    assert ("nlu", "texte yoruba") in journal
+    assert any(e[:3] == ("nlu", "texte yoruba", Langue.YORUBA) for e in journal)
     assert ("tts_yo", "phrase yo") in journal
-    assert not any(e[0] == "tts_fr" for e in journal)
+    assert "tts_fr" not in noms(journal)
+
+
+# ---------- ville absente, inconnue ou sans prix : tous les marchés ----------
+
+
+def test_ville_absente_donne_le_prix_dans_chaque_marche(moteur):
+    moteur["termes"] = Termes("mais", None)
+    r = pipeline.repondre(b"note")
+    assert "prix sur nos marchés de référence" in r.texte
+    assert "Marché de Dantokpa (Cotonou) : 125,00 FCFA/kg" in r.texte
+    assert "Marché de N'Dali (N'Dali) : 100,00 FCFA/kg" in r.texte
+    assert "Pas de prix récent" not in r.texte
+    assert ("prix", 1, None) in moteur["journal"]
+    assert ("tts_fr", "phrase fr marches") in moteur["journal"]  # la liste est lue
+
+
+def test_marche_hors_demo_est_exclu_de_la_liste(moteur):
+    moteur["lignes"] = [DANTOKPA, ligne(99, "Marché de Autre", "AUTRE", "300.00")]
+    moteur["termes"] = Termes("mais", None)
+    r = pipeline.repondre(b"note")
+    assert "Dantokpa" in r.texte
+    assert "Autre" not in r.texte
+
+
+@pytest.mark.parametrize("ville", ["Lagos", "Marché de Autre"])
+def test_ville_inconnue_est_signalee_puis_liste_des_marches(moteur, ville):
+    moteur["termes"] = Termes("mais", ville)
+    r = pipeline.repondre(b"note")
+    assert f"Pas de prix récent à {ville}." in r.texte
+    assert "Dantokpa" in r.texte and "N'Dali" in r.texte
+
+
+def test_ville_sans_prix_pour_ce_produit_autre_marche_seul_reste_signale(moteur):
+    moteur["lignes"] = [NDALI]  # rien à Cotonou
+    r = pipeline.repondre(b"note")
+    assert "Pas de prix récent à Cotonou." in r.texte
+    assert "N'Dali (N'Dali) : 100,00 FCFA/kg" in r.texte
+    assert ("tts_fr", "phrase fr marches") in moteur[
+        "journal"
+    ]  # pas la phrase d'un marché « direct »
+
+
+def test_un_seul_marche_suivi_et_aucune_ville_citee_reponse_directe(moteur):
+    moteur["lignes"] = [NDALI]
+    moteur["termes"] = Termes("mais", None)
+    r = pipeline.repondre(b"note")
+    assert "Maïs Grain Sec au Marché de N'Dali (N'Dali) : 100,00 FCFA/kg." in r.texte
+    assert ("tts_fr", "phrase fr") in moteur["journal"]
+
+
+def test_yoruba_plusieurs_marches_texte_seul(moteur):
+    moteur["langue"] = Langue.YORUBA
+    moteur["termes"] = Termes("mais", None)
+    r = pipeline.repondre(b"note")
+    assert r.audio_ogg is None
+    assert "Dantokpa" in r.texte and "N'Dali" in r.texte
+    assert not {"tts_yo", "tts_fr"} & set(noms(moteur["journal"]))
+
+
+# ---------- demande inexploitable ----------
 
 
 @pytest.mark.parametrize(
@@ -144,19 +233,23 @@ def test_produit_inconnu_ou_absent(moteur, termes):
     assert e.value.produit_id is None
 
 
-@pytest.mark.parametrize("ville", [None, "Lagos", "Marché de Autre"])
-def test_ville_absente_ou_hors_demo_propose_les_villes_du_produit(moteur, ville):
-    moteur["termes"] = Termes("mais", ville)
-    with pytest.raises(DemandeIncomplete) as e:
-        pipeline.repondre(b"note")
-    assert e.value.produit_id == 1
-
-
-def test_aucun_prix_propose_les_villes_du_produit(moteur):
+def test_produit_sans_aucun_prix_propose_les_villes_du_produit(moteur):
     moteur["lignes"] = []
     with pytest.raises(DemandeIncomplete) as e:
         pipeline.repondre(b"note")
     assert e.value.produit_id == 1
+
+
+def test_echec_du_routeur_remonte(moteur, monkeypatch):
+    def refus(mp3, produits, villes):
+        raise ErreurMoteur("langue non prise en charge")
+
+    monkeypatch.setattr(pipeline.routeur, "router", refus)
+    with pytest.raises(ErreurMoteur):
+        pipeline.repondre(b"note")
+
+
+# ---------- la voix ne bloque jamais le texte ----------
 
 
 def test_voix_en_echec_le_texte_part_quand_meme(moteur):
@@ -175,14 +268,43 @@ def test_redaction_yoruba_refusee_le_texte_part_sans_audio(moteur, monkeypatch):
     monkeypatch.setattr(pipeline.redaction, "phrase_yoruba", refus)
     r = pipeline.repondre(b"note")
     assert r.audio_ogg is None
-    assert not any(e[0] == "tts_yo" for e in moteur["journal"])
+    assert "tts_yo" not in noms(moteur["journal"])
     assert "Maïs Grain Sec" in r.texte
 
 
-def test_echec_du_routeur_remonte(moteur, monkeypatch):
-    def refus(mp3, produits, villes):
-        raise ErreurMoteur("langue non prise en charge")
+# ---------- message écrit ----------
 
-    monkeypatch.setattr(pipeline.routeur, "router", refus)
-    with pytest.raises(ErreurMoteur):
-        pipeline.repondre(b"note")
+
+def test_message_ecrit_un_marche_texte_seul(moteur):
+    r = pipeline.repondre_texte("prix du maïs à Cotonou ?")
+    assert r.langue is Langue.FRANCAIS
+    assert r.audio_ogg is None
+    assert "Maïs Grain Sec au Marché de Dantokpa (Cotonou) : 125,00 FCFA/kg." in r.texte
+    journal = moteur["journal"]
+    assert not {"routeur", "stt", "tts_fr", "tts_yo"} & set(noms(journal))
+    _, texte, langue, produits, villes = next(e for e in journal if e[0] == "nlu")
+    assert (texte, langue) == ("prix du maïs à Cotonou ?", Langue.FRANCAIS)
+    assert produits == ["Maïs Grain Sec", "Soja Grain Sec"]
+    assert villes[0] == "Cotonou (marché de Dantokpa)"
+
+
+def test_message_ecrit_sans_ville_donne_tous_les_marches(moteur):
+    moteur["termes"] = Termes("mais", None)
+    r = pipeline.repondre_texte("quel est le prix du maïs ?")
+    assert "Marché de Dantokpa (Cotonou) : 125,00 FCFA/kg" in r.texte
+    assert "Marché de N'Dali (N'Dali) : 100,00 FCFA/kg" in r.texte
+    assert r.audio_ogg is None
+
+
+def test_message_ecrit_sans_produit_demande_le_menu(moteur):
+    moteur["termes"] = Termes()
+    with pytest.raises(DemandeIncomplete) as e:
+        pipeline.repondre_texte("bonjour")
+    assert e.value.produit_id is None
+
+
+@pytest.mark.parametrize("texte", ["", "   ", "\n"])
+def test_message_vide_ne_sollicite_pas_le_modele(moteur, texte):
+    with pytest.raises(DemandeIncomplete):
+        pipeline.repondre_texte(texte)
+    assert moteur["journal"] == []

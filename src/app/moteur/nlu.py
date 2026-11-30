@@ -3,11 +3,12 @@
 import difflib
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from app.moteur import llm, prompts
-from app.moteur.modeles import Termes
+from app.moteur.modeles import Langue, Termes
+from app.moteur.referentiel import NOMS_PRODUITS_YORUBA
 
 _SEUIL_RESSEMBLANCE = 0.8
 _ABSENT = {"", "null", "none", "aucun", "n/a"}
@@ -83,15 +84,46 @@ def trouver_marche(
     return par_alias.get(choisi) if choisi else None
 
 
-def extraire(texte: str, produits: list[str], villes: list[str]) -> Termes:
-    """Relève produit et ville dans une transcription yoruba (appel du modèle)."""
+def contient_nom(texte: str, nom: str, tous_les_noms: Iterable[str]) -> bool:
+    """Le mot ``nom`` figure dans ``texte`` (sans accents), hors d'un nom plus long qui le contient.
+
+    « Ẹ̀wà » (niébé) ne doit pas être reconnu dans « Ẹ̀wà soya » (soja).
+    """
+    cible = normaliser(nom)
+    if not cible:
+        return False
+    restant = f" {normaliser(texte)} "
+    for autre in sorted({normaliser(a) for a in tous_les_noms}, key=len, reverse=True):
+        if len(autre) > len(cible) and f" {cible} " in f" {autre} ":
+            restant = restant.replace(f" {autre} ", " ")
+    return f" {cible} " in restant
+
+
+def produit_par_mot_yoruba(texte: str, produits: Sequence[str]) -> str | None:
+    """Produit dont le nom yoruba validé figure dans le texte, s'il y en a un seul."""
+    noms = {p: NOMS_PRODUITS_YORUBA[p] for p in produits if p in NOMS_PRODUITS_YORUBA}
+    trouves = [p for p, n in noms.items() if contient_nom(texte, n, noms.values())]
+    return trouves[0] if len(trouves) == 1 else None
+
+
+def extraire(
+    texte: str,
+    produits: list[str],
+    villes: list[str],
+    langue: Langue = Langue.YORUBA,
+) -> Termes:
+    """Relève produit et ville dans une demande écrite (transcription yoruba ou message français).
+
+    Un nom de produit yoruba validé trouvé dans le texte l'emporte sur le modèle.
+    """
     donnees = llm.interroger_json(
         [
-            {"role": "system", "content": prompts.nlu(produits, villes)},
+            {"role": "system", "content": prompts.nlu(produits, villes, langue)},
             {"role": "user", "content": f"<<<\n{texte}\n>>>"},
         ]
     )
+    produit = produit_par_mot_yoruba(texte, produits)
     return Termes(
-        produit=nettoyer_terme(donnees.get("produit")),
+        produit=produit or nettoyer_terme(donnees.get("produit")),
         ville=nettoyer_terme(donnees.get("ville")),
     )

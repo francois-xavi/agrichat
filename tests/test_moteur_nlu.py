@@ -1,7 +1,7 @@
 import pytest
 
 from app.moteur import nlu
-from app.moteur.modeles import Termes
+from app.moteur.modeles import Langue, Termes
 
 PRODUITS = [
     {"produit_id": 1, "produit": "Maïs Grain Sec"},
@@ -116,3 +116,82 @@ def test_extraire_envoie_le_texte_delimite_et_les_listes(monkeypatch):
     assert "Maïs Grain Sec" in systeme["content"]
     assert "Cotonou (marché de Dantokpa)" in systeme["content"]
     assert utilisateur["content"] == "<<<\nÌwọ̀n àgbàdo\n>>>"
+
+
+# ---------- noms yoruba des produits ----------
+
+NOMS_YORUBA = {
+    "Niébé Grain Sec": "Ẹ̀wà",
+    "Soja Grain Sec": "Ẹ̀wà soya",
+    "Maïs Grain Sec": "Àgbàdo",
+}
+
+
+@pytest.fixture
+def yoruba(monkeypatch):
+    monkeypatch.setattr(nlu, "NOMS_PRODUITS_YORUBA", NOMS_YORUBA)
+    return list(NOMS_YORUBA)
+
+
+@pytest.mark.parametrize(
+    "texte, nom, attendu",
+    [
+        ("Ìwọ̀n ẹ̀wà wo ni?", "Ẹ̀wà", True),
+        ("EWA", "Ẹ̀wà", True),
+        ("ìwọ̀n ewa soya", "Ẹ̀wà", False),  # « ẹ̀wà » est dans « ẹ̀wà soya »
+        ("ìwọ̀n ewa soya", "Ẹ̀wà soya", True),
+        ("ewa soya ati ewa", "Ẹ̀wà", True),
+        ("ewaa", "Ẹ̀wà", False),  # un mot entier, pas un morceau de mot
+        ("agbado", "", False),
+    ],
+)
+def test_contient_nom(yoruba, texte, nom, attendu):
+    assert nlu.contient_nom(texte, nom, NOMS_YORUBA.values()) is attendu
+
+
+@pytest.mark.parametrize(
+    "texte, attendu",
+    [
+        ("Elo ni àgbàdo ní Cotonou?", "Maïs Grain Sec"),
+        ("elo ni ewa", "Niébé Grain Sec"),
+        ("elo ni ewa soya", "Soja Grain Sec"),
+        ("agbado ati ewa", None),  # deux produits : on laisse le modèle trancher
+        ("bonjour", None),
+    ],
+)
+def test_produit_par_mot_yoruba(yoruba, texte, attendu):
+    assert nlu.produit_par_mot_yoruba(texte, yoruba) == attendu
+
+
+def test_produit_par_mot_yoruba_ignore_les_produits_hors_liste(yoruba):
+    assert nlu.produit_par_mot_yoruba("agbado", ["Soja Grain Sec"]) is None
+
+
+def test_extraire_le_mot_yoruba_l_emporte_sur_le_modele(monkeypatch, yoruba):
+    monkeypatch.setattr(
+        nlu.llm,
+        "interroger_json",
+        lambda m: {"produit": "Niébé Grain Sec", "ville": "Cotonou"},
+    )
+    termes = nlu.extraire("elo ni ewa soya", yoruba, ["Cotonou (marché de Dantokpa)"])
+    assert termes == Termes(produit="Soja Grain Sec", ville="Cotonou")
+
+
+def test_extraire_sans_mot_yoruba_le_modele_decide(monkeypatch, yoruba):
+    monkeypatch.setattr(
+        nlu.llm,
+        "interroger_json",
+        lambda m: {"produit": "Maïs Grain Sec", "ville": None},
+    )
+    assert nlu.extraire("agbado", ["Soja Grain Sec"], []).produit == "Maïs Grain Sec"
+
+
+def test_extraire_choisit_la_consigne_selon_la_langue(monkeypatch):
+    envoyes = []
+    monkeypatch.setattr(
+        nlu.llm, "interroger_json", lambda m: envoyes.append(m[0]["content"]) or {}
+    )
+    nlu.extraire("prix du maïs ?", [], [], Langue.FRANCAIS)
+    nlu.extraire("elo ni agbado", [], [])
+    assert "message écrit en français" in envoyes[0]
+    assert "en yoruba" in envoyes[1]

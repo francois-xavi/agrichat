@@ -6,7 +6,7 @@ from typing import Any
 
 from app.moteur import llm, prompts
 from app.moteur.modeles import ErreurMoteur
-from app.moteur.nlu import marche_court, normaliser
+from app.moteur.nlu import contient_nom, marche_court, normaliser
 from app.moteur.referentiel import NOMS_PRODUITS_YORUBA
 from app.moteur.serveur_gpu import TAILLE_MAX_TEXTE
 
@@ -34,6 +34,16 @@ def phrase_francais(ligne: dict[str, Any]) -> str:
     return f"{ligne['produit']} au {_lieu(ligne)} : {prix} {_unite_parlee(ligne['unite'])}."
 
 
+def phrase_francais_marches(lignes: list[dict[str, Any]]) -> str:
+    """Phrase française lue quand la réponse donne le prix sur plusieurs marchés."""
+    morceaux = [
+        f"{prix_entier(l['prix_reference'])} {_unite_parlee(l['unite'])} à "
+        f"{(l['ville'] or marche_court(l['marche'])).title()}"
+        for l in lignes
+    ]
+    return f"{lignes[0]['produit']} : {', '.join(morceaux)}."
+
+
 def _verifier_yoruba(
     phrase: str, donnees: dict[str, Any], ligne: dict[str, Any], prix: int
 ) -> None:
@@ -48,7 +58,9 @@ def _verifier_yoruba(
     if normaliser(marche_court(ligne["marche"])) not in lue:
         raise ErreurMoteur("phrase yoruba : marché absent")
     nom_produit = NOMS_PRODUITS_YORUBA.get(ligne["produit"])
-    if nom_produit and normaliser(nom_produit) not in lue:
+    if nom_produit and not contient_nom(
+        phrase, nom_produit, NOMS_PRODUITS_YORUBA.values()
+    ):
         raise ErreurMoteur("phrase yoruba : produit absent")
 
 

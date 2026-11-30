@@ -12,6 +12,7 @@ AUCUN_PRODUIT = (
     "Désolé, aucun prix n'est disponible pour le moment. Réessayez plus tard."
 )
 AUCUN_PRIX = "Pas de prix fiable disponible pour {produit} au {marche}."
+AUCUN_PRIX_VILLE = "Pas de prix récent à {ville}."
 NOUVELLE_RECHERCHE = "Envoyez un message pour faire une nouvelle recherche."
 REPONDRE_NUMERO = "Répondez avec le numéro de votre choix."
 
@@ -40,3 +41,33 @@ def reponse_prix(p: dict, aujourd_hui: date) -> str:
     if age > JOURS_AVANT_ALERTE:
         lignes.append(f"Attention : ce prix date de {age} jours.")
     return "\n".join(lignes)
+
+
+def _ligne_marche(p: dict, plus_recent: date, aujourd_hui: date) -> str:
+    lieu = p["marche"] + (f" ({p['ville'].title()})" if p["ville"] else "")
+    ligne = f"• {lieu} : {montant(p['prix_reference'])} {p['unite']}"
+    if p["collecte_le"] != plus_recent:
+        ligne += f", relevé du {p['collecte_le']:%d/%m/%Y}"
+    age = (aujourd_hui - p["collecte_le"]).days
+    if age > JOURS_AVANT_ALERTE:
+        ligne += f" (attention : ce prix date de {age} jours)"
+    return ligne
+
+
+def reponse_prix_marches(
+    lignes: list[dict], aujourd_hui: date, ville_absente: str | None = None
+) -> str:
+    """Prix d'un produit sur plusieurs marchés, quand la personne n'a pas dit lequel."""
+    plus_recent = max(p["collecte_le"] for p in lignes)
+    texte = []
+    if ville_absente:
+        texte.append(AUCUN_PRIX_VILLE.format(ville=ville_absente))
+    texte.append(f"{lignes[0]['produit']} : prix sur nos marchés de référence.")
+    texte += [_ligne_marche(p, plus_recent, aujourd_hui) for p in lignes]
+    if any(p["source"] == "FACTICE" for p in lignes):
+        texte.append("Attention : données de démonstration, pas de vrais relevés.")
+    else:
+        texte.append(
+            f"Source : SIM Agricole, relevé le plus récent du {plus_recent:%d/%m/%Y}."
+        )
+    return "\n".join(texte)
