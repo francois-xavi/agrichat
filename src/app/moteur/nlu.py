@@ -84,19 +84,47 @@ def trouver_marche(
     return par_alias.get(choisi) if choisi else None
 
 
-def contient_nom(texte: str, nom: str, tous_les_noms: Iterable[str]) -> bool:
-    """Le mot ``nom`` figure dans ``texte`` (sans accents), hors d'un nom plus long qui le contient.
+_MAX_MOTS_COLLES = 3  # une transcription peut couper un mot : « ẹ wà », « ẹ̀wà so ya »
+_MIN_LETTRES_TOLERANCE = 5  # sous 5 lettres, une faute change de mot (« ẹ̀wà » / « ẹ̀bà ») : pas de tolérance
 
-    « Ẹ̀wà » (niébé) ne doit pas être reconnu dans « Ẹ̀wà soya » (soja).
+
+def _fenetre(mots: list[str], nom: str) -> tuple[int, int] | None:
+    """Première suite de mots du texte qui s'écrit comme ``nom`` (espaces ignorés).
+
+    Une faute de frappe est tolérée pour les noms d'au moins 5 lettres. Renvoie la
+    position (début, fin) de la suite, ou None.
+    """
+    cible = nom.replace(" ", "")
+    for taille in range(1, _MAX_MOTS_COLLES + 1):
+        for debut in range(len(mots) - taille + 1):
+            candidat = "".join(mots[debut : debut + taille])
+            exact = candidat == cible
+            proche = (
+                len(cible) >= _MIN_LETTRES_TOLERANCE
+                and difflib.SequenceMatcher(None, candidat, cible).ratio()
+                >= _SEUIL_RESSEMBLANCE
+            )
+            if exact or proche:
+                return debut, debut + taille
+    return None
+
+
+def contient_nom(texte: str, nom: str, tous_les_noms: Iterable[str]) -> bool:
+    """Le mot ``nom`` figure dans ``texte``, même coupé en deux ou avec une faute légère.
+
+    Les noms plus longs qui contiennent ``nom`` sont d'abord retirés du texte :
+    « Ẹ̀wà » (niébé) ne doit pas être reconnu dans « Ẹ̀wà soya » (soja), même écrit
+    « ẹ̀wà so ya ».
     """
     cible = normaliser(nom)
     if not cible:
         return False
-    restant = f" {normaliser(texte)} "
+    mots = normaliser(texte).split()
     for autre in sorted({normaliser(a) for a in tous_les_noms}, key=len, reverse=True):
         if len(autre) > len(cible) and f" {cible} " in f" {autre} ":
-            restant = restant.replace(f" {autre} ", " ")
-    return f" {cible} " in restant
+            while (place := _fenetre(mots, autre)) is not None:
+                del mots[place[0] : place[1]]
+    return _fenetre(mots, cible) is not None
 
 
 def produit_par_mot_yoruba(texte: str, produits: Sequence[str]) -> str | None:
