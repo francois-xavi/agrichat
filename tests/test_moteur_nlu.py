@@ -1,7 +1,7 @@
 import pytest
 
 from app.moteur import nlu
-from app.moteur.modeles import Termes
+from app.moteur.modeles import Langue, Termes
 
 PRODUITS = [
     {"produit_id": 1, "produit": "Maïs Grain Sec"},
@@ -116,3 +116,150 @@ def test_extraire_envoie_le_texte_delimite_et_les_listes(monkeypatch):
     assert "Maïs Grain Sec" in systeme["content"]
     assert "Cotonou (marché de Dantokpa)" in systeme["content"]
     assert utilisateur["content"] == "<<<\nÌwọ̀n àgbàdo\n>>>"
+
+
+# ---------- noms yoruba des produits ----------
+
+NOMS_YORUBA = {
+    "Niébé Grain Sec": "Ẹ̀wà",
+    "Soja Grain Sec": "Ẹ̀wà soya",
+    "Maïs Grain Sec": "Àgbàdo",
+}
+
+
+@pytest.fixture
+def yoruba(monkeypatch):
+    monkeypatch.setattr(nlu, "NOMS_PRODUITS_YORUBA", NOMS_YORUBA)
+    return list(NOMS_YORUBA)
+
+
+@pytest.mark.parametrize(
+    "texte, nom, attendu",
+    [
+        ("Ìwọ̀n ẹ̀wà wo ni?", "Ẹ̀wà", True),
+        ("EWA", "Ẹ̀wà", True),
+        ("ìwọ̀n ewa soya", "Ẹ̀wà", False),  # « ẹ̀wà » est dans « ẹ̀wà soya »
+        ("ìwọ̀n ewa soya", "Ẹ̀wà soya", True),
+        ("ewa soya ati ewa", "Ẹ̀wà", True),
+        ("ewaa", "Ẹ̀wà", False),  # un mot entier, pas un morceau de mot
+        ("agbado", "", False),
+    ],
+)
+def test_contient_nom(yoruba, texte, nom, attendu):
+    assert nlu.contient_nom(texte, nom, NOMS_YORUBA.values()) is attendu
+
+
+@pytest.mark.parametrize(
+    "texte, attendu",
+    [
+        ("Elo ni àgbàdo ní Cotonou?", "Maïs Grain Sec"),
+        ("elo ni ewa", "Niébé Grain Sec"),
+        ("elo ni ewa soya", "Soja Grain Sec"),
+        ("agbado ati ewa", None),  # deux produits : on laisse le modèle trancher
+        ("bonjour", None),
+    ],
+)
+def test_produit_par_mot_yoruba(yoruba, texte, attendu):
+    assert nlu.produit_par_mot_yoruba(texte, yoruba) == attendu
+
+
+def test_produit_par_mot_yoruba_ignore_les_produits_hors_liste(yoruba):
+    assert nlu.produit_par_mot_yoruba("agbado", ["Soja Grain Sec"]) is None
+
+
+def test_extraire_le_mot_yoruba_l_emporte_sur_le_modele(monkeypatch, yoruba):
+    monkeypatch.setattr(
+        nlu.llm,
+        "interroger_json",
+        lambda m: {"produit": "Niébé Grain Sec", "ville": "Cotonou"},
+    )
+    termes = nlu.extraire("elo ni ewa soya", yoruba, ["Cotonou (marché de Dantokpa)"])
+    assert termes == Termes(produit="Soja Grain Sec", ville="Cotonou")
+
+
+def test_extraire_sans_mot_yoruba_le_modele_decide(monkeypatch, yoruba):
+    monkeypatch.setattr(
+        nlu.llm,
+        "interroger_json",
+        lambda m: {"produit": "Maïs Grain Sec", "ville": None},
+    )
+    assert nlu.extraire("agbado", ["Soja Grain Sec"], []).produit == "Maïs Grain Sec"
+
+
+def test_extraire_choisit_la_consigne_selon_la_langue(monkeypatch):
+    envoyes = []
+    monkeypatch.setattr(
+        nlu.llm, "interroger_json", lambda m: envoyes.append(m[0]["content"]) or {}
+    )
+    nlu.extraire("prix du maïs ?", [], [], Langue.FRANCAIS)
+    nlu.extraire("elo ni agbado", [], [])
+    assert "message écrit en français" in envoyes[0]
+    assert "en yoruba" in envoyes[1]
+
+
+# ---------- transcriptions imparfaites des noms yoruba ----------
+
+TOUS_LES_NOMS = {
+    "Arachide Sec Décortiqué": "Ẹ̀pà",
+    "Igname Frais": "Ìṣu",
+    "Maïs Grain Sec": "Àgbàdo",
+    "Mil Grain Sec": "Jérò",
+    "Niébé Grain Sec": "Ẹ̀wà",
+    "Soja Grain Sec": "Ẹ̀wà soya",
+}
+
+
+@pytest.fixture
+def six_produits(monkeypatch):
+    monkeypatch.setattr(nlu, "NOMS_PRODUITS_YORUBA", TOUS_LES_NOMS)
+    return list(TOUS_LES_NOMS)
+
+
+@pytest.mark.parametrize(
+    "transcription, attendu",
+    [
+        # exactes, avec ou sans accents ni points souscrits
+        ("Ẹ̀wà", "Niébé Grain Sec"),
+        ("ewa", "Niébé Grain Sec"),
+        ("Ìṣu", "Igname Frais"),
+        # mot coupé par la transcription
+        ("Ẹ̀ wa", "Niébé Grain Sec"),
+        ("ẹ wà", "Niébé Grain Sec"),
+        ("ì ṣu", "Igname Frais"),
+        ("àgbà dò", "Maïs Grain Sec"),
+        # le soja, même coupé, ne devient pas du niébé
+        ("Ẹ̀wà so ya", "Soja Grain Sec"),
+        ("ewa s oya", "Soja Grain Sec"),
+        ("ewa soya", "Soja Grain Sec"),
+        # une faute dans un nom d'au moins 5 lettres
+        ("àgbadu", "Maïs Grain Sec"),
+        ("agbaddo", "Maïs Grain Sec"),
+        # noms courts : pas de tolérance, un autre mot ne passe pas pour un produit
+        ("Ẹ̀bà", None),
+        ("Jéru", None),
+        ("ewaa", None),
+        ("ni wa", None),
+        # deux produits cités : on laisse le modèle trancher
+        ("ẹ̀wà àti àgbàdo", None),
+    ],
+)
+def test_produit_reconnu_malgre_une_transcription_imparfaite(
+    six_produits, transcription, attendu
+):
+    assert (
+        nlu.produit_par_mot_yoruba(f"Elo ni {transcription} ?", six_produits) == attendu
+    )
+
+
+def test_fenetre_ignore_les_espaces_et_tolere_une_faute_seulement_pour_les_noms_longs():
+    assert nlu._fenetre(["elo", "e", "wa"], "ewa") == (1, 3)
+    assert nlu._fenetre(["agbadu"], "agbado") == (0, 1)
+    assert nlu._fenetre(["ewo"], "ewa") is None  # 3 lettres : exact seulement
+    assert nlu._fenetre(["a", "b", "c", "d"], "abcd") is None  # au plus 3 mots collés
+    assert nlu._fenetre([], "ewa") is None
+
+
+def test_contient_nom_retire_toutes_les_occurrences_du_nom_long():
+    tous = TOUS_LES_NOMS.values()
+    assert not nlu.contient_nom("ewa soya ati ewa so ya", "Ẹ̀wà", tous)
+    assert nlu.contient_nom("ewa soya ati e wa", "Ẹ̀wà", tous)

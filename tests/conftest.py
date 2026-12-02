@@ -7,6 +7,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 # app.config exige DATABASE_URL à l'import ; les tests unitaires n'ouvrent jamais la base.
 os.environ.setdefault("DATABASE_URL", "postgresql://test:test@localhost:5432/test")
+# Moteur IA coupé par défaut, quel que soit le .env local : les tests qui en ont besoin l'activent eux-mêmes.
+os.environ["MOTEUR_VOCAL"] = "0"
 
 
 def pytest_configure(config):

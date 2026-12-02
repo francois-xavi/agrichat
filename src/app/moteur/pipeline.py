@@ -1,7 +1,8 @@
-"""Orchestre le moteur : note vocale -> langue -> demande -> prix de la base -> réponse écrite et parlée."""
+"""Orchestre le moteur : demande (note vocale ou texte) -> prix de la base -> réponse écrite et parlée."""
 
 import logging
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from typing import Any
 
 from app import db, gabarits
@@ -29,50 +30,108 @@ def _comprendre(
     routage = routeur.router(audio.vers_mp3_16k(note), noms, villes)
     if routage.langue is Langue.YORUBA:
         texte = serveur_gpu.transcrire(note)
-        return routage.langue, nlu.extraire(texte, noms, villes)
+        return routage.langue, nlu.extraire(texte, noms, villes, Langue.YORUBA)
     return routage.langue, routage.termes
 
 
-def _chercher_ligne(
+def _lignes_tous_marches(produit_id: int) -> list[dict[str, Any]]:
+    """Dernier prix du produit dans chaque marché retenu, dans l'ordre des villes de référence."""
+    ordre = [m["marche_id"] for m in db.marches_menu(produit_id)]
+    par_marche = {ligne["marche_id"]: ligne for ligne in db.prix(produit_id)}
+    return [par_marche[i] for i in ordre if i in par_marche]
+
+
+def _chercher_lignes(
     termes: Termes, produits: list[dict[str, Any]], marches: list[dict[str, Any]]
-) -> dict[str, Any]:
-    """Ligne de prix demandée (étape 5), ou DemandeIncomplete si l'on ne peut pas la désigner."""
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Lignes de prix demandées (étape 5) et la ville citée mais sans prix, s'il y en a une.
+
+    Marché désigné et connu : une seule ligne. Sinon (ville absente, inconnue ou sans
+    prix) : le prix du produit dans chaque marché retenu. Lève DemandeIncomplete si le
+    produit est inconnu, ou s'il n'a de prix nulle part.
+    """
     produit = nlu.trouver_produit(termes.produit, produits)
     if produit is None:
         raise DemandeIncomplete()
     marche = nlu.trouver_marche(termes.ville, marches)
-    if marche is None:
-        raise DemandeIncomplete(produit["produit_id"])
-    lignes = db.prix(produit["produit_id"], marche["marche_id"])
+    if marche is not None:
+        lignes = db.prix(produit["produit_id"], marche["marche_id"])
+        if lignes:
+            return lignes[:1], None
+    lignes = _lignes_tous_marches(produit["produit_id"])
     if not lignes:
         raise DemandeIncomplete(produit["produit_id"])
-    return lignes[0]
+    return lignes, termes.ville
 
 
-def _voix(langue: Langue, ligne: dict[str, Any]) -> bytes | None:
-    """Réponse parlée (étapes 6 à 8) ; None si elle échoue, le texte part alors seul."""
+def _voix(langue: Langue, lignes: list[dict[str, Any]], direct: bool) -> bytes | None:
+    """Réponse parlée (étapes 6 à 8) ; None si elle échoue, le texte est alors déjà parti seul.
+
+    ``direct`` : un seul marché, celui qui était demandé ; sinon la liste des marchés est lue.
+    """
     try:
         if langue is Langue.YORUBA:
-            return serveur_gpu.synthetiser(redaction.phrase_yoruba(ligne))
-        return tts_francais.synthetiser(redaction.phrase_francais(ligne))
+            phrase = (
+                redaction.phrase_yoruba(lignes[0])
+                if direct
+                else redaction.phrase_yoruba_marches(lignes)
+            )
+            return serveur_gpu.synthetiser(phrase)
+        phrase = (
+            redaction.phrase_francais(lignes[0])
+            if direct
+            else redaction.phrase_francais_marches(lignes)
+        )
+        return tts_francais.synthetiser(phrase)
     except ErreurMoteur as e:
         log.warning("réponse envoyée sans audio : %s", e)
         return None
 
 
+def _construire(
+    langue: Langue,
+    termes: Termes,
+    produits: list[dict[str, Any]],
+    marches: list[dict[str, Any]],
+    avec_voix: bool,
+) -> Reponse:
+    """Réponse à une demande comprise : texte du gabarit tout de suite, voix à fabriquer ensuite."""
+    lignes, ville_absente = _chercher_lignes(termes, produits, marches)
+    aujourd_hui = datetime.now(_FUSEAU_BENIN).date()
+    direct = len(lignes) == 1 and ville_absente is None
+    if direct:
+        texte = gabarits.reponse_prix(lignes[0], aujourd_hui)
+    else:
+        texte = gabarits.reponse_prix_marches(lignes, aujourd_hui, ville_absente)
+    return Reponse(
+        texte=f"{texte}\n\n{gabarits.NOUVELLE_RECHERCHE}",
+        audio_ogg=None,
+        langue=langue,
+        voix=partial(_voix, langue, lignes, direct) if avec_voix else None,
+    )
+
+
 def repondre(note: bytes) -> Reponse:
-    """Répond à une note vocale (ogg de WhatsApp).
+    """Répond à une note vocale (ogg de WhatsApp), en texte et à l'oral.
 
     Le texte, avec produit, marché, ville et prix en chiffres, vient du gabarit
-    existant et part toujours. Lève DemandeIncomplete ou ErreurMoteur quand la note
+    existant et part toujours, avant l'audio (``Reponse.audio()``, plus long à produire). Lève DemandeIncomplete ou ErreurMoteur quand la note
     n'est pas exploitable : l'appelant retombe alors sur le menu.
     """
     produits, marches = _referentiel()
     langue, termes = _comprendre(note, produits, marches)
-    ligne = _chercher_ligne(termes, produits, marches)
-    texte = gabarits.reponse_prix(ligne, datetime.now(_FUSEAU_BENIN).date())
-    return Reponse(
-        texte=f"{texte}\n\n{gabarits.NOUVELLE_RECHERCHE}",
-        audio_ogg=_voix(langue, ligne),
-        langue=langue,
+    return _construire(langue, termes, produits, marches, avec_voix=True)
+
+
+def repondre_texte(texte: str) -> Reponse:
+    """Répond à un message écrit en français : même compréhension, réponse écrite seulement."""
+    if not texte.strip():
+        raise DemandeIncomplete()
+    produits, marches = _referentiel()
+    termes = nlu.extraire(
+        texte,
+        [p["produit"] for p in produits],
+        nlu.descriptions_villes(marches),
+        Langue.FRANCAIS,
     )
+    return _construire(Langue.FRANCAIS, termes, produits, marches, avec_voix=False)

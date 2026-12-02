@@ -3,11 +3,12 @@
 import difflib
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from app.moteur import llm, prompts
-from app.moteur.modeles import Termes
+from app.moteur.modeles import Langue, Termes
+from app.moteur.referentiel import NOMS_PRODUITS_YORUBA
 
 _SEUIL_RESSEMBLANCE = 0.8
 _ABSENT = {"", "null", "none", "aucun", "n/a"}
@@ -83,15 +84,74 @@ def trouver_marche(
     return par_alias.get(choisi) if choisi else None
 
 
-def extraire(texte: str, produits: list[str], villes: list[str]) -> Termes:
-    """Relève produit et ville dans une transcription yoruba (appel du modèle)."""
+_MAX_MOTS_COLLES = 3  # une transcription peut couper un mot : « ẹ wà », « ẹ̀wà so ya »
+_MIN_LETTRES_TOLERANCE = 5  # sous 5 lettres, une faute change de mot (« ẹ̀wà » / « ẹ̀bà ») : pas de tolérance
+
+
+def _fenetre(mots: list[str], nom: str) -> tuple[int, int] | None:
+    """Première suite de mots du texte qui s'écrit comme ``nom`` (espaces ignorés).
+
+    Une faute de frappe est tolérée pour les noms d'au moins 5 lettres. Renvoie la
+    position (début, fin) de la suite, ou None.
+    """
+    cible = nom.replace(" ", "")
+    for taille in range(1, _MAX_MOTS_COLLES + 1):
+        for debut in range(len(mots) - taille + 1):
+            candidat = "".join(mots[debut : debut + taille])
+            exact = candidat == cible
+            proche = (
+                len(cible) >= _MIN_LETTRES_TOLERANCE
+                and difflib.SequenceMatcher(None, candidat, cible).ratio()
+                >= _SEUIL_RESSEMBLANCE
+            )
+            if exact or proche:
+                return debut, debut + taille
+    return None
+
+
+def contient_nom(texte: str, nom: str, tous_les_noms: Iterable[str]) -> bool:
+    """Le mot ``nom`` figure dans ``texte``, même coupé en deux ou avec une faute légère.
+
+    Les noms plus longs qui contiennent ``nom`` sont d'abord retirés du texte :
+    « Ẹ̀wà » (niébé) ne doit pas être reconnu dans « Ẹ̀wà soya » (soja), même écrit
+    « ẹ̀wà so ya ».
+    """
+    cible = normaliser(nom)
+    if not cible:
+        return False
+    mots = normaliser(texte).split()
+    for autre in sorted({normaliser(a) for a in tous_les_noms}, key=len, reverse=True):
+        if len(autre) > len(cible) and f" {cible} " in f" {autre} ":
+            while (place := _fenetre(mots, autre)) is not None:
+                del mots[place[0] : place[1]]
+    return _fenetre(mots, cible) is not None
+
+
+def produit_par_mot_yoruba(texte: str, produits: Sequence[str]) -> str | None:
+    """Produit dont le nom yoruba validé figure dans le texte, s'il y en a un seul."""
+    noms = {p: NOMS_PRODUITS_YORUBA[p] for p in produits if p in NOMS_PRODUITS_YORUBA}
+    trouves = [p for p, n in noms.items() if contient_nom(texte, n, noms.values())]
+    return trouves[0] if len(trouves) == 1 else None
+
+
+def extraire(
+    texte: str,
+    produits: list[str],
+    villes: list[str],
+    langue: Langue = Langue.YORUBA,
+) -> Termes:
+    """Relève produit et ville dans une demande écrite (transcription yoruba ou message français).
+
+    Un nom de produit yoruba validé trouvé dans le texte l'emporte sur le modèle.
+    """
     donnees = llm.interroger_json(
         [
-            {"role": "system", "content": prompts.nlu(produits, villes)},
+            {"role": "system", "content": prompts.nlu(produits, villes, langue)},
             {"role": "user", "content": f"<<<\n{texte}\n>>>"},
         ]
     )
+    produit = produit_par_mot_yoruba(texte, produits)
     return Termes(
-        produit=nettoyer_terme(donnees.get("produit")),
+        produit=produit or nettoyer_terme(donnees.get("produit")),
         ville=nettoyer_terme(donnees.get("ville")),
     )

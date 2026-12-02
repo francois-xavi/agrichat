@@ -1,6 +1,7 @@
 """Types communs du moteur vocal."""
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 
@@ -41,8 +42,21 @@ class Termes:
 
 @dataclass(frozen=True)
 class Reponse:
-    """Réponse du moteur : le texte (avec les chiffres) est toujours là, l'audio si possible."""
+    """Réponse du moteur : le texte (avec les chiffres) est prêt tout de suite, l'audio vient ensuite.
+
+    L'audio peut être déjà là (``audio_ogg``) ou à fabriquer (``voix``, qui peut durer
+    plusieurs secondes) : l'appelant envoie le texte d'abord, puis demande ``audio()``.
+    """
 
     texte: str
     audio_ogg: bytes | None
     langue: Langue
+    voix: Callable[[], bytes | None] | None = field(
+        default=None, compare=False, repr=False
+    )
+
+    def audio(self) -> bytes | None:
+        """Audio de la réponse, fabriqué maintenant s'il ne l'était pas ; None s'il n'y en a pas."""
+        if self.audio_ogg is None and self.voix is not None:
+            return self.voix()
+        return self.audio_ogg
