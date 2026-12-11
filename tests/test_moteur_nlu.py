@@ -263,3 +263,81 @@ def test_contient_nom_retire_toutes_les_occurrences_du_nom_long():
     tous = TOUS_LES_NOMS.values()
     assert not nlu.contient_nom("ewa soya ati ewa so ya", "Ẹ̀wà", tous)
     assert nlu.contient_nom("ewa soya ati e wa", "Ẹ̀wà", tous)
+
+
+# ---------- revenu net : quantité et intention ----------
+
+
+@pytest.mark.parametrize(
+    "texte, attendu",
+    [
+        ("combien si je vends 300 kg de maïs", 300),
+        ("2 sacs de soja", 200),
+        ("1,5 tonne de maïs", 1500),
+        ("1 000 kilos", 1000),
+        ("12.5 kgs", 12),
+        ("10kg", 10),
+        ("5 SACS", 500),
+        ("je vends du maïs", None),
+        ("0 kg", None),
+        ("500000 kg", None),
+        (None, None),
+        (300, None),
+    ],
+)
+def test_quantite_kg(texte, attendu):
+    assert nlu.quantite_kg(texte) == attendu
+
+
+@pytest.mark.parametrize(
+    "donnees, attendu",
+    [
+        ({"intention": "net"}, "net"),
+        ({"intention": " NET "}, "net"),
+        ({"intention": "prix"}, "prix"),
+        ({"intention": "autre chose"}, "prix"),
+        ({"intention": None}, "prix"),
+        ({}, "prix"),
+    ],
+)
+def test_intention_de(donnees, attendu):
+    assert nlu.intention_de(donnees) == attendu
+
+
+def test_extraire_francais_releve_intention_et_quantite_ecrite(monkeypatch):
+    monkeypatch.setattr(
+        nlu.llm,
+        "interroger_json",
+        lambda m: {"produit": "Maïs Grain Sec", "ville": None, "intention": "net"},
+    )
+    termes = nlu.extraire(
+        "combien je gagne si je vends 300 kg de maïs", [], [], Langue.FRANCAIS
+    )
+    assert termes == Termes("Maïs Grain Sec", None, intention="net", quantite_kg=300)
+
+
+def test_extraire_francais_prend_la_quantite_donnee_par_le_modele_a_defaut(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        nlu.llm,
+        "interroger_json",
+        lambda m: {"produit": "Maïs", "intention": "net", "quantite": "deux sacs"},
+    )
+    assert nlu.extraire("combien je gagne", [], [], Langue.FRANCAIS).quantite_kg is None
+    monkeypatch.setattr(
+        nlu.llm,
+        "interroger_json",
+        lambda m: {"produit": "Maïs", "intention": "net", "quantite": "2 sacs"},
+    )
+    assert nlu.extraire("combien je gagne", [], [], Langue.FRANCAIS).quantite_kg == 200
+
+
+def test_extraire_yoruba_reste_une_demande_de_prix(monkeypatch):
+    monkeypatch.setattr(
+        nlu.llm,
+        "interroger_json",
+        lambda m: {"produit": "Maïs Grain Sec", "intention": "net", "quantite": "5 kg"},
+    )
+    termes = nlu.extraire("elo ni agbado", [], [], Langue.YORUBA)
+    assert termes.intention == "prix" and termes.quantite_kg is None

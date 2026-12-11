@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from app.moteur import llm, prompts
 from app.moteur.modeles import ErreurMoteur, Langue, Termes
-from app.moteur.nlu import nettoyer_terme
+from app.moteur.nlu import intention_de, nettoyer_terme, quantite_kg
 
 
 @dataclass(frozen=True)
@@ -38,5 +38,7 @@ def router(mp3: bytes, produits: list[str], villes: list[str]) -> Routage:
     termes = Termes(
         produit=nettoyer_terme(donnees.get("produit")),
         ville=nettoyer_terme(donnees.get("ville")),
+        intention=intention_de(donnees),
+        quantite_kg=quantite_kg(donnees.get("quantite")),
     )
     return Routage(langue, termes)

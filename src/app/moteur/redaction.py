@@ -9,6 +9,7 @@ from app.moteur.modeles import ErreurMoteur
 from app.moteur.nlu import contient_nom, marche_court, normaliser
 from app.moteur.referentiel import NOMS_PRODUITS_YORUBA
 from app.moteur.serveur_gpu import TAILLE_MAX_TEXTE
+from app.revenu_net import ORIGINE, Net
 
 
 def prix_entier(prix: Decimal) -> int:
@@ -42,6 +43,54 @@ def phrase_francais_marches(lignes: list[dict[str, Any]]) -> str:
         for l in lignes
     ]
     return f"{lignes[0]['produit']} : {', '.join(morceaux)}."
+
+
+_MARCHES_LUS = 3  # à l'oral, on s'arrête aux trois meilleurs marchés
+
+
+def _kilos(quantite: int) -> str:
+    return "1 kilo" if quantite == 1 else f"{quantite} kilos"
+
+
+def _gain_parle(net: int) -> str:
+    """« vous gagneriez environ 8575 francs CFA », ou « vous perdriez » si le net est négatif."""
+    verbe = "gagneriez" if net >= 0 else "perdriez"
+    return f"vous {verbe} environ {abs(net)} francs CFA net"
+
+
+def _lieu_parle(n: Net) -> str:
+    return (
+        n.ligne["ville"].title()
+        if n.ligne["ville"]
+        else marche_court(n.ligne["marche"])
+    )
+
+
+def phrase_francais_net(resultats: list[Net], direct: bool) -> str:
+    """Phrase française lue par la voix pour un revenu net : montants calculés par le code.
+
+    ``direct`` : un seul marché, celui qui était demandé ; sinon les meilleurs marchés sont lus.
+    """
+    premier = resultats[0]
+    base = (
+        f"Pour {_kilos(premier.quantite_kg)} de {premier.ligne['produit']} "
+        f"vendus depuis {ORIGINE}"
+    )
+    if direct or len(resultats) == 1:
+        return (
+            f"{base} au {_lieu(premier.ligne)}, {_gain_parle(premier.net)}, "
+            "après les frais. C'est une estimation."
+        )
+    suite = [
+        f"{_lieu_parle(n)} avec {n.net} francs CFA" for n in resultats[1:_MARCHES_LUS]
+    ]
+    texte = (
+        f"{base}, le meilleur marché est le {_lieu(premier.ligne)}, "
+        f"avec environ {premier.net} francs CFA net."
+    )
+    if suite:
+        texte += f" Ensuite : {', puis '.join(suite)}."
+    return f"{texte} Ce sont des estimations."
 
 
 def _verifier_forme(phrase: str) -> None:

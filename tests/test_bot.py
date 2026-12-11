@@ -66,11 +66,14 @@ def message(id_, texte="", choix=""):
 def test_conversation_numerotee(canal):
     bot.traiter(message("1", "Bonjour"))
     bot.traiter(message("2", "1"))
-    bot.traiter(message("3", "1."))
-    assert canal.envois[0] == ("menu", ["p:1", "p:2"])
-    assert canal.envois[1] == ("menu", ["m:1:7"])
-    assert canal.envois[2][0] == "texte"
-    assert "461,98 FCFA/kg" in canal.envois[2][1]
+    bot.traiter(message("3", "1"))
+    bot.traiter(message("4", "1."))
+    assert canal.envois[0] == ("menu", ["a:prix", "a:net"])
+    assert canal.envois[1] == ("menu", ["p:1", "p:2"])
+    assert canal.envois[2] == ("menu", ["m:1:7"])
+    assert canal.envois[3][0] == "texte"
+    assert "461,98 FCFA/kg" in canal.envois[3][1]
+    assert canal.envois[4] == ("menu", ["a:prix", "a:net"])
 
 
 def test_choix_de_liste_meta(canal):
@@ -82,11 +85,12 @@ def test_numero_hors_menu_et_doublon(canal):
     bot.traiter(message("1", "Bonjour"))
     bot.traiter(message("2", "9"))
     bot.traiter(message("2", "9"))
-    assert canal.envois == [("menu", ["p:1", "p:2"]), ("menu", ["p:1", "p:2"])]
+    assert canal.envois == [("menu", ["a:prix", "a:net"])] * 2
 
 
-def test_apres_un_prix_le_menu_est_oublie(canal):
+def test_apres_un_prix_le_menu_d_accueil_revient(canal):
     bot.traiter(message("1", choix="m:1:7"))
+    assert canal.envois[-1] == ("menu", ["a:prix", "a:net"])
     bot.traiter(message("2", "1"))
     assert canal.envois[-1] == ("menu", ["p:1", "p:2"])
 
@@ -116,5 +120,5 @@ def test_erreur_de_base_ne_fait_pas_planter(canal, monkeypatch):
         raise RuntimeError("base indisponible")
 
     monkeypatch.setattr(bot.db, "produits", panne)
-    bot.traiter(message("1", "Bonjour"))
+    bot.traiter(message("1", choix="a:prix"))
     assert canal.envois == []

@@ -56,3 +56,35 @@ def test_l_audio_et_les_listes_sont_envoyes(modele):
     assert "Soja Grain Sec" in systeme["content"]
     assert "Parakou (marché de Arzeke)" in systeme["content"]
     assert [p["type"] for p in utilisateur["content"]] == ["text", "input_audio"]
+
+
+def test_francais_releve_l_intention_net_et_la_quantite(modele):
+    modele["reponse"] = {
+        "langue": "fr",
+        "produit": "Maïs Grain Sec",
+        "ville": "Cotonou",
+        "intention": "net",
+        "quantite": "2 sacs",
+    }
+    r = routeur.router(b"mp3", [], [])
+    assert r.termes == Termes(
+        "Maïs Grain Sec", "Cotonou", intention="net", quantite_kg=200
+    )
+
+
+def test_sans_intention_dite_c_est_un_prix(modele):
+    modele["reponse"] = {"langue": "fr", "produit": "Maïs Grain Sec"}
+    r = routeur.router(b"mp3", [], [])
+    assert r.termes.intention == "prix" and r.termes.quantite_kg is None
+
+
+def test_yoruba_reste_un_prix_meme_si_le_modele_parle_de_net(modele):
+    modele["reponse"] = {"langue": "yo", "intention": "net", "quantite": "5 kg"}
+    assert routeur.router(b"mp3", [], []).termes == Termes()
+
+
+def test_la_consigne_du_routeur_decrit_l_intention_et_la_quantite():
+    from app.moteur import prompts
+
+    texte = prompts.routeur(["Maïs"], ["Cotonou"])
+    assert '"intention": "prix" ou "net"' in texte and '"quantite"' in texte

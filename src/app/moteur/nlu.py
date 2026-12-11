@@ -2,23 +2,18 @@
 
 import difflib
 import re
-import unicodedata
 from collections.abc import Iterable, Sequence
+from decimal import Decimal
 from typing import Any
 
 from app.moteur import llm, prompts
-from app.moteur.modeles import Langue, Termes
+from app.moteur.modeles import INTENTION_NET, INTENTION_PRIX, Langue, Termes
 from app.moteur.referentiel import NOMS_PRODUITS_YORUBA
+from app.revenu_net import KG_PAR_SAC, QUANTITE_MAX_KG, QUANTITE_MIN_KG
+from app.texte import normaliser
 
 _SEUIL_RESSEMBLANCE = 0.8
 _ABSENT = {"", "null", "none", "aucun", "n/a"}
-
-
-def normaliser(texte: str) -> str:
-    """Minuscules, sans accents ni ponctuation (« N'Dali » -> « n dali »)."""
-    decompose = unicodedata.normalize("NFD", texte)
-    sans_accents = "".join(c for c in decompose if unicodedata.category(c) != "Mn")
-    return re.sub(r"[^a-z0-9]+", " ", sans_accents.lower()).strip()
 
 
 def nettoyer_terme(valeur: object) -> str | None:
@@ -27,6 +22,32 @@ def nettoyer_terme(valeur: object) -> str | None:
         return None
     propre = valeur.strip()
     return None if propre.lower() in _ABSENT else propre
+
+
+_QUANTITE = re.compile(
+    r"(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+(?:[.,]\d+)?)\s*"
+    r"(kilogrammes?|kilos?|kgs?|tonnes?|sacs?)\b",
+    re.IGNORECASE,
+)
+
+
+def quantite_kg(texte: object) -> int | None:
+    """Quantité en kilos citée dans un texte (« 300 kg », « 2 sacs », « 1,5 tonne »), ou None.
+
+    Un sac vaut 100 kg. Une quantité absente, ou hors des limites d'une vente, donne None.
+    """
+    if not isinstance(texte, str):
+        return None
+    trouve = _QUANTITE.search(texte)
+    if trouve is None:
+        return None
+    nombre = Decimal(re.sub(r"[ \u00a0\u202f]", "", trouve.group(1)).replace(",", "."))
+    unite = trouve.group(2).lower()
+    facteur = (
+        1000 if unite.startswith("t") else KG_PAR_SAC if unite.startswith("s") else 1
+    )
+    kilos = int(nombre * facteur)
+    return kilos if QUANTITE_MIN_KG <= kilos <= QUANTITE_MAX_KG else None
 
 
 def rapprocher(nom: str | None, candidats: Sequence[str]) -> str | None:
@@ -134,6 +155,12 @@ def produit_par_mot_yoruba(texte: str, produits: Sequence[str]) -> str | None:
     return trouves[0] if len(trouves) == 1 else None
 
 
+def intention_de(donnees: dict[str, Any]) -> str:
+    """Intention relevée par le modèle : revenu net si elle est dite, prix dans tous les autres cas."""
+    voulu = str(donnees.get("intention", "")).strip().lower()
+    return INTENTION_NET if voulu == INTENTION_NET else INTENTION_PRIX
+
+
 def extraire(
     texte: str,
     produits: list[str],
@@ -151,7 +178,14 @@ def extraire(
         ]
     )
     produit = produit_par_mot_yoruba(texte, produits)
+    if langue is Langue.YORUBA:
+        return Termes(
+            produit=produit or nettoyer_terme(donnees.get("produit")),
+            ville=nettoyer_terme(donnees.get("ville")),
+        )
     return Termes(
         produit=produit or nettoyer_terme(donnees.get("produit")),
         ville=nettoyer_terme(donnees.get("ville")),
+        intention=intention_de(donnees),
+        quantite_kg=quantite_kg(texte) or quantite_kg(donnees.get("quantite")),
     )

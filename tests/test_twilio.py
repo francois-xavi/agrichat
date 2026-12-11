@@ -208,7 +208,11 @@ def test_note_vocale_repondue_en_texte_et_audio(vocal, monkeypatch):
         lambda audio: Reponse("Maïs : 461,98 FCFA/kg", b"OggS", Langue.YORUBA),
     )
     bot.traiter(note("1"))
-    assert vocal.envois == [("texte", "Maïs : 461,98 FCFA/kg"), ("audio", b"OggS")]
+    assert vocal.envois == [
+        ("texte", "Maïs : 461,98 FCFA/kg"),
+        ("audio", b"OggS"),
+        ("menu", ["a:prix", "a:net"]),
+    ]
 
 
 def test_note_vocale_produit_compris_sans_ville(vocal, monkeypatch):
@@ -220,16 +224,16 @@ def test_note_vocale_produit_compris_sans_ville(vocal, monkeypatch):
     assert vocal.envois == [("menu", ["m:1:7"])]
 
 
-def test_note_vocale_incomprise_menu_produits(vocal, monkeypatch):
+def test_note_vocale_incomprise_menu_d_accueil(vocal, monkeypatch):
     def echec(audio):
         raise ErreurMoteur("langue non prise en charge")
 
     monkeypatch.setattr(bot.pipeline, "repondre", echec)
     bot.traiter(note("1"))
-    assert vocal.envois == [("menu", ["p:1"])]
+    assert vocal.envois == [("menu", ["a:prix", "a:net"])]
 
 
 def test_note_vocale_moteur_eteint(vocal, monkeypatch):
     monkeypatch.setattr(bot, "MOTEUR_VOCAL", False)
     bot.traiter(note("1"))
-    assert vocal.envois == [("menu", ["p:1"])]
+    assert vocal.envois == [("menu", ["a:prix", "a:net"])]

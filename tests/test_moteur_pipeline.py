@@ -136,7 +136,9 @@ def test_francais_de_bout_en_bout(moteur):
     assert r.audio() == b"OggS-fr"
     assert "Maïs Grain Sec au Marché de Dantokpa (Cotonou)" in r.texte
     assert "125,00 FCFA/kg" in r.texte
-    assert r.texte.endswith("Envoyez un message pour faire une nouvelle recherche.")
+    assert (
+        "nouvelle recherche" not in r.texte
+    )  # le menu d'accueil suit, envoyé par le bot
     assert ("prix", 1, 10) in moteur["journal"]
     assert ("tts_fr", "phrase fr") in moteur["journal"]
     assert not {"stt", "nlu", "tts_yo"} & set(noms(moteur["journal"]))

@@ -227,3 +227,70 @@ def test_consigne_multi_marches_interdit_les_chiffres_et_fixe_l_ordre():
     assert "jamais de chiffres" in consigne
     assert "dans l'ordre" in consigne
     assert "même ordre" in consigne
+
+
+# ---------- revenu net, phrase française ----------
+
+
+def _net(ville, marche, prix, quantite=100):
+    from datetime import date
+
+    from app import revenu_net
+
+    return revenu_net.calculer(
+        {
+            **LIGNE,
+            "marche": marche,
+            "ville": ville,
+            "prix_reference": Decimal(prix),
+            "collecte_le": date(2026, 12, 8),
+            "source": "SIM",
+        },
+        quantite,
+    )
+
+
+def test_phrase_net_un_marche():
+    n = _net("COTONOU", "Marché de Dantokpa", "125")
+    assert redaction.phrase_francais_net([n], direct=True) == (
+        "Pour 100 kilos de Maïs Grain Sec vendus depuis Kétou au Marché de Dantokpa "
+        "(Cotonou), vous gagneriez environ 8575 francs CFA net, après les frais. "
+        "C'est une estimation."
+    )
+
+
+def test_phrase_net_negatif_dit_perdre_et_garde_le_montant_positif():
+    n = _net("PARAKOU", "Marché de Arzeke", "20", quantite=10)
+    phrase = redaction.phrase_francais_net([n], direct=True)
+    assert "perdriez environ 1824 francs CFA" in phrase and "-" not in phrase
+
+
+def test_phrase_net_un_kilo_au_singulier():
+    n = _net("COTONOU", "Marché de Dantokpa", "125", quantite=1)
+    assert "Pour 1 kilo de" in redaction.phrase_francais_net([n], direct=True)
+
+
+def test_phrase_net_plusieurs_marches_lit_les_trois_meilleurs():
+    resultats = [
+        _net("PARAKOU", "Marché de Arzeke", "160"),
+        _net("COTONOU", "Marché de Dantokpa", "125"),
+        _net("AVRANKOU", "Marché de Avrankou", "118"),
+        _net("BOHICON", "Marché de Bohicon", "100"),
+    ]
+    phrase = redaction.phrase_francais_net(resultats, direct=False)
+    assert "le meilleur marché est le Marché de Arzeke (Parakou)" in phrase
+    assert "10312 francs CFA net" in phrase
+    assert "Cotonou avec 8575 francs CFA, puis Avrankou avec 8158 francs CFA" in phrase
+    assert "Bohicon" not in phrase and phrase.endswith("Ce sont des estimations.")
+
+
+def test_phrase_net_plusieurs_marches_mais_un_seul_calculable():
+    n = _net("COTONOU", "Marché de Dantokpa", "125")
+    phrase = redaction.phrase_francais_net([n], direct=False)
+    assert "vous gagneriez environ 8575" in phrase
+
+
+def test_phrase_net_marche_sans_ville_est_nomme_par_son_marche():
+    n = _net(None, "Marché de Glazoué", "125")
+    resultats = [n, _net("COTONOU", "Marché de Dantokpa", "125")]
+    assert "Glazoué" in redaction.phrase_francais_net(resultats, direct=False)

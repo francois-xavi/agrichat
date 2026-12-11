@@ -5,10 +5,17 @@ from datetime import datetime, timedelta, timezone
 from functools import partial
 from typing import Any
 
-from app import db, gabarits
+from app import db, gabarits, revenu_net
 from app.config import MARCHES_RETENUS
 from app.moteur import audio, nlu, redaction, routeur, serveur_gpu, tts_francais
-from app.moteur.modeles import DemandeIncomplete, ErreurMoteur, Langue, Reponse, Termes
+from app.moteur.modeles import (
+    INTENTION_NET,
+    DemandeIncomplete,
+    ErreurMoteur,
+    Langue,
+    Reponse,
+    Termes,
+)
 
 log = logging.getLogger(__name__)
 
@@ -88,6 +95,78 @@ def _voix(langue: Langue, lignes: list[dict[str, Any]], direct: bool) -> bytes |
         return None
 
 
+def _voix_net(resultats: list[revenu_net.Net], direct: bool) -> bytes | None:
+    """Réponse parlée du revenu net, en français ; None si elle échoue (le texte est déjà parti)."""
+    try:
+        return tts_francais.synthetiser(
+            redaction.phrase_francais_net(resultats, direct)
+        )
+    except ErreurMoteur as e:
+        log.warning("revenu net envoyé sans audio : %s", e)
+        return None
+
+
+def _reponse_net(
+    lignes: list[dict[str, Any]],
+    quantite_kg: int | None,
+    direct: bool,
+    ville_absente: str | None = None,
+) -> Reponse:
+    """Revenu net des lignes de prix données : texte du gabarit tout de suite, voix ensuite.
+
+    Les montants sont calculés par ``revenu_net`` à partir des prix de la base. Lève
+    ErreurMoteur si aucun marché n'a de distance connue.
+    """
+    resultats = revenu_net.classer(lignes, quantite_kg or revenu_net.QUANTITE_DEFAUT_KG)
+    if not resultats:
+        raise ErreurMoteur("revenu net : aucun marché calculable")
+    aujourd_hui = datetime.now(_FUSEAU_BENIN).date()
+    direct = direct and len(resultats) == 1
+    if direct:
+        texte = gabarits.reponse_net_marche(
+            resultats[0], aujourd_hui, quantite_kg is not None
+        )
+    else:
+        texte = gabarits.reponse_net_marches(
+            resultats, aujourd_hui, quantite_kg is not None, ville_absente
+        )
+    return Reponse(
+        texte=texte,
+        audio_ogg=None,
+        langue=Langue.FRANCAIS,
+        voix=partial(_voix_net, resultats, direct),
+    )
+
+
+def repondre_net(
+    produit_id: int, marche_id: int | None, quantite_kg: int | None = None
+) -> Reponse:
+    """Revenu net choisi dans le menu : un marché, ou tous (``marche_id`` None) pour comparer.
+
+    Sans quantité, la quantité par défaut est prise. Lève DemandeIncomplete si le produit
+    n'a pas de prix, ErreurMoteur si le calcul est impossible.
+    """
+    if marche_id is None:
+        lignes = _lignes_tous_marches(produit_id)
+    else:
+        lignes = db.prix(produit_id, marche_id)[:1]
+    if not lignes:
+        raise DemandeIncomplete(produit_id, INTENTION_NET)
+    return _reponse_net(lignes, quantite_kg, direct=marche_id is not None)
+
+
+def _construire_net(
+    termes: Termes, produits: list[dict[str, Any]], marches: list[dict[str, Any]]
+) -> Reponse:
+    """Revenu net demandé en français (message écrit ou note vocale) : réponse écrite et parlée."""
+    try:
+        lignes, ville_absente = _chercher_lignes(termes, produits, marches)
+    except DemandeIncomplete as e:
+        raise DemandeIncomplete(e.produit_id, INTENTION_NET) from e
+    direct = len(lignes) == 1 and ville_absente is None
+    return _reponse_net(lignes, termes.quantite_kg, direct, ville_absente)
+
+
 def _construire(
     langue: Langue,
     termes: Termes,
@@ -96,6 +175,8 @@ def _construire(
     avec_voix: bool,
 ) -> Reponse:
     """Réponse à une demande comprise : texte du gabarit tout de suite, voix à fabriquer ensuite."""
+    if langue is Langue.FRANCAIS and termes.intention == INTENTION_NET:
+        return _construire_net(termes, produits, marches)
     lignes, ville_absente = _chercher_lignes(termes, produits, marches)
     aujourd_hui = datetime.now(_FUSEAU_BENIN).date()
     direct = len(lignes) == 1 and ville_absente is None
@@ -104,7 +185,7 @@ def _construire(
     else:
         texte = gabarits.reponse_prix_marches(lignes, aujourd_hui, ville_absente)
     return Reponse(
-        texte=f"{texte}\n\n{gabarits.NOUVELLE_RECHERCHE}",
+        texte=texte,
         audio_ogg=None,
         langue=langue,
         voix=partial(_voix, langue, lignes, direct) if avec_voix else None,

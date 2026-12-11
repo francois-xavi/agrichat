@@ -4,16 +4,28 @@ from datetime import date
 from decimal import Decimal
 
 from app.config import JOURS_AVANT_ALERTE
+from app.revenu_net import ORIGINE, QUANTITE_DEFAUT_KG, Net
 
-ACCUEIL = "Bonjour ! Choisissez un produit pour voir son prix sur les marchés."
+ACCUEIL = "Bonjour ! Que souhaitez-vous faire ?"
+ACCUEIL_SUITE = "Que souhaitez-vous faire maintenant ?"
+OPTION_PRIX = "Voir un prix"
+OPTION_NET = "Calculer mon revenu net"
+CHOIX_PRODUIT_PRIX = "Choisissez un produit pour voir son prix sur les marchés."
+CHOIX_PRODUIT_NET = "Choisissez le produit que vous voulez vendre."
 CHOIX_MARCHE = "{produit} : choisissez une ville."
+CHOIX_MARCHE_NET = (
+    "{produit} : où voulez-vous vendre ? Choisissez une ville, "
+    "ou « Tous les marchés » pour comparer."
+)
+OPTION_TOUS_MARCHES = "Tous les marchés"
+DESCRIPTION_TOUS_MARCHES = "Comparer le revenu net"
+AUCUN_NET = "Impossible de calculer le revenu net pour {produit} : pas de prix récent."
 AUCUN_MARCHE = "Pas de prix récent pour {produit} dans nos villes de référence."
 AUCUN_PRODUIT = (
     "Désolé, aucun prix n'est disponible pour le moment. Réessayez plus tard."
 )
 AUCUN_PRIX = "Pas de prix fiable disponible pour {produit} au {marche}."
 AUCUN_PRIX_VILLE = "Pas de prix récent à {ville}."
-NOUVELLE_RECHERCHE = "Envoyez un message pour faire une nouvelle recherche."
 REPONDRE_NUMERO = "Répondez avec le numéro de votre choix."
 
 
@@ -80,4 +92,97 @@ def reponse_prix_marches(
         texte.append(
             f"Source : SIM Agricole, relevé le plus récent du {plus_recent:%d/%m/%Y}."
         )
+    return "\n".join(texte)
+
+
+# --- Revenu net : estimation, jamais une certitude ---
+AVERTISSEMENT_NET = (
+    "Estimation fondée sur des frais supposés (transport, droit de place, sacs, pertes), "
+    "pas sur des coûts vérifiés."
+)
+CONSEIL_QUANTITE = "Pour une autre quantité, écrivez par exemple « 300 kg de maïs »."
+
+
+def fcfa(valeur: int) -> str:
+    """Montant entier en francs CFA, avec un espace entre les milliers (« 11 250 FCFA »)."""
+    signe = "- " if valeur < 0 else ""
+    return f"{signe}{abs(valeur):,}".replace(",", " ") + " FCFA"
+
+
+def _lieu_net(ligne: dict) -> str:
+    return ligne["marche"] + (f" ({ligne['ville'].title()})" if ligne["ville"] else "")
+
+
+def _pied_net(
+    resultats: list[Net], aujourd_hui: date, quantite_choisie: bool
+) -> list[str]:
+    """Source, alerte de prix ancien, avertissement sur les hypothèses et conseil de quantité."""
+    lignes = [r.ligne for r in resultats]
+    plus_recent = max(l["collecte_le"] for l in lignes)
+    pied = []
+    if any(l["source"] == "FACTICE" for l in lignes):
+        pied.append("Attention : prix de démonstration, pas de vrais relevés.")
+    else:
+        pied.append(
+            f"Prix : SIM Agricole, relevé le plus récent du {plus_recent:%d/%m/%Y}."
+        )
+    ages = [(aujourd_hui - l["collecte_le"]).days for l in lignes]
+    if max(ages) > JOURS_AVANT_ALERTE:
+        pied.append(
+            f"Attention : certains prix datent de plus de {JOURS_AVANT_ALERTE} jours."
+        )
+    pied.append(AVERTISSEMENT_NET)
+    if not quantite_choisie:
+        pied.append(CONSEIL_QUANTITE)
+    return pied
+
+
+def reponse_net_marche(n: Net, aujourd_hui: date, quantite_choisie: bool) -> str:
+    """Détail du revenu net pour un seul marché."""
+    p = n.ligne
+    return "\n".join(
+        [
+            f"Revenu net estimé : {n.quantite_kg} kg de {p['produit']} vendus au "
+            f"{_lieu_net(p)}, depuis {ORIGINE}.",
+            f"• Vente : {n.quantite_kg} kg × {montant(p['prix_reference'])} {p['unite']} "
+            f"= {fcfa(n.brut)}",
+            f"• Négociation : - {fcfa(n.decote)}",
+            f"• Transport ({n.distance_km} km) : - {fcfa(n.transport)}",
+            f"• Droit de place : - {fcfa(n.droit_de_place)}",
+            f"• Sacs : - {fcfa(n.sacs)}",
+            f"• Pertes : - {fcfa(n.pertes)}",
+            f"Net estimé : {fcfa(n.net)}, soit {fcfa(n.net_par_kg)} par kg.",
+            *_pied_net([n], aujourd_hui, quantite_choisie),
+        ]
+    )
+
+
+def reponse_net_marches(
+    resultats: list[Net],
+    aujourd_hui: date,
+    quantite_choisie: bool,
+    ville_absente: str | None = None,
+) -> str:
+    """Revenu net sur plusieurs marchés, du meilleur au moins bon."""
+    quantite = resultats[0].quantite_kg
+    produit = resultats[0].ligne["produit"]
+    texte = []
+    if ville_absente:
+        texte.append(AUCUN_PRIX_VILLE.format(ville=ville_absente))
+    texte.append(
+        f"Revenu net estimé : {quantite} kg de {produit} vendus depuis {ORIGINE}, "
+        "du meilleur au moins bon marché."
+    )
+    for rang, r in enumerate(resultats, start=1):
+        texte.append(
+            f"{rang}. {_lieu_net(r.ligne)}, {r.distance_km} km : "
+            f"prix {montant(r.ligne['prix_reference'])} {r.ligne['unite']}, "
+            f"net {fcfa(r.net)}"
+        )
+    meilleur = resultats[0]
+    texte.append(
+        f"Meilleur choix : {_lieu_net(meilleur.ligne)}, avec {fcfa(meilleur.net)} "
+        "de net estimé."
+    )
+    texte += _pied_net(resultats, aujourd_hui, quantite_choisie)
     return "\n".join(texte)

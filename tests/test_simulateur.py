@@ -29,7 +29,10 @@ def client(monkeypatch):
 
 def test_menu_puis_choix(donnees):
     reponses = simulateur.traiter("session-1", "Bonjour")
-    assert reponses[0]["type"] == "texte" and "1. Maïs" in reponses[0]["texte"]
+    assert reponses[0]["type"] == "texte" and "1. Voir un prix" in reponses[0]["texte"]
+    assert "2. Calculer mon revenu net" in reponses[0]["texte"]
+    reponses = simulateur.traiter("session-1", "1")
+    assert "1. Maïs" in reponses[0]["texte"]
     reponses = simulateur.traiter("session-1", "1")
     assert "1. Cotonou (Marché de X)" in reponses[0]["texte"]
 
@@ -86,7 +89,7 @@ def test_routes_desactivees_par_defaut(monkeypatch):
 def test_routes_demo(client, donnees):
     assert "AgriChat" in client.get("/demo").text
     r = client.post("/demo/messages", json={"session": "s" * 8, "texte": "Bonjour"})
-    assert r.status_code == 200 and "Maïs" in r.json()["reponses"][0]["texte"]
+    assert r.status_code == 200 and "Voir un prix" in r.json()["reponses"][0]["texte"]
     vide = client.post("/demo/messages", json={"session": "s" * 8, "texte": " "})
     assert vide.status_code == 422
     mauvais = client.post("/demo/messages", json={"session": "s" * 8, "audio": "%%%"})
