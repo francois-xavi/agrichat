@@ -1,0 +1,13 @@
+# Plateforme web AgriProd (React/Vite servi par nginx), indépendante du bot.
+#   docker compose -f docker-compose.plateforme.yml up -d --build   puis http://localhost:8080
+# Sur Dokploy : service Compose, Compose Path ./docker-compose.plateforme.yml,
+# domaine sur le service « plateforme », port 80.
+services:
+  plateforme:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    expose:
+      - "80"
+    ports:
+      - "127.0.0.1:${PLATEFORME_PORT:-8080}:80"
